@@ -25,7 +25,7 @@ export type ClientRef =
     phone: { e164: string | null; status: 'valid' | 'suspect' | 'missing'; raw: string } };
 
 export type PlannedPolicy = { row: RawPolicyRow; client: ClientRef; vehicle: { vin: string | null; plate: string | null } | null };
-export type PlannedUpdate = { policyId: string; changes: { plate?: string; status?: string }; rowIndex: number };
+export type PlannedUpdate = { policyId: string; changes: { plate?: string }; rowIndex: number };
 export type PlannedExpiryCorrection = { policyId: string; oldExpiry: CalDate; newExpiry: CalDate; rowIndex: number };
 export type PlannedRenewal = {
 oldPolicyId: string | null;          // null when the superseded policy is itself new in this batch

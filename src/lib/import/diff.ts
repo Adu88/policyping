@@ -110,8 +110,12 @@ type Cand = { vehicleKey: string | null; type: string; clientKey: string;
   start: CalDate; end: CalDate; rowIndex: number | null; policyId: string | null };
 
 const rejected = new Set(plan.rejects.map(r => r.rowIndex));
+// Rows matching an existing (insurer, serie) are UPDATES of that policy —
+// they must not pair with their own DB row as a "renewal" (that would cancel
+// the reminders the expiry-correction path just regenerated).
+const existingKeys = new Set(existing.policies.map(p => key(p.insurer, p.serie)));
 const batch: Cand[] = rows
-  .filter(r => !rejected.has(r.rowIndex))
+  .filter(r => !rejected.has(r.rowIndex) && !existingKeys.has(key(r.insurer, r.serie)))
   .map(r => ({
     vehicleKey: r.vin ?? r.plate ?? null, type: r.type,
     clientKey: normalizeText(r.insuredName),

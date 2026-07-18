@@ -52,3 +52,19 @@ it('same vehicle, DIFFERENT type (RCA vs CASCO) → no renewal', () => {
   expect(plan.renewalsConfirm).toHaveLength(0);
 });
 });
+
+it('an expiry-corrected row (same insurer+serie) never pairs with its own policy as a renewal', () => {
+  const exPol = {
+    id: 'pol-self', serie: 'S-SELF', insurer: 'GROUPAMA', type: 'RCA', clientId: 'cl-1',
+    vehicleId: 'veh-1', vin: 'VINSELF0000000001', plate: 'AG01AAA',
+    expiry: { y: 2027, m: 7, d: 31 }, status: 'active',
+  };
+  const plan = planImport(
+    [row({ serie: 'S-SELF', vin: 'VINSELF0000000001', end: { y: 2027, m: 9, d: 15 }, insuredName: 'POPESCU ION', phoneRaw: '0744 111222' })],
+    snap({ policies: [exPol], clients: [{ id: 'cl-1', normalizedName: 'POPESCU ION', phones: ['+40744111222'] }], phones: [{ e164: '+40744111222', status: 'valid', optedOut: false, clientIds: ['cl-1'] }] }),
+    T, 7,
+  );
+  expect(plan.expiryCorrections).toHaveLength(1);
+  expect(plan.renewalsAuto).toHaveLength(0);
+  expect(plan.renewalsConfirm).toHaveLength(0);
+});
