@@ -123,3 +123,17 @@ export async function setPhoneOptOut(
     .returning({ id: contactPhones.id });
   return rows.length;
 }
+
+export async function setPhoneStatus(
+  orgId: string,
+  db: Db,
+  e164: string,
+  status: PhoneStatus,
+): Promise<number> {
+  const rows = await db
+    .update(contactPhones)
+    .set({ status })
+    .where(and(eq(contactPhones.orgId, orgId), eq(contactPhones.e164, e164)))
+    .returning({ id: contactPhones.id });
+  return rows.length;
+}

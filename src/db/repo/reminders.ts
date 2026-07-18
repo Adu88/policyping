@@ -212,3 +212,33 @@ const rows = await db.execute(sql`
   where org_id=${orgId} and status='pending' and scheduled_for <= ${todayIso}`);
 return (rows as unknown as { n: number }[])[0]?.n ?? 0;
 }
+
+export type FailedReminderRow = {
+  reminderId: string;
+  clientName: string;
+  label: string;
+  expiryIso: string;
+  status: string;
+  error: string | null;
+};
+
+export async function listFailedReminders(orgId: string, db: Db): Promise<FailedReminderRow[]> {
+  const rows = await db.execute(sql`
+    select r.id as reminder_id, c.full_name as client_name,
+           coalesce(v.plate, p.type) as label, r.expiry_snapshot::text as expiry_iso,
+           r.status, r.error
+    from reminders r
+    join policies p on p.id = r.policy_id
+    join clients c on c.id = p.client_id
+    left join vehicles v on v.id = p.vehicle_id
+    where r.org_id = ${orgId} and r.status in ('failed', 'failed_expired')
+    order by r.expiry_snapshot`);
+  return (rows as unknown as Record<string, unknown>[]).map((x) => ({
+    reminderId: x.reminder_id as string,
+    clientName: x.client_name as string,
+    label: x.label as string,
+    expiryIso: x.expiry_iso as string,
+    status: x.status as string,
+    error: (x.error as string) ?? null,
+  }));
+}
