@@ -68,3 +68,38 @@ it('an expiry-corrected row (same insurer+serie) never pairs with its own policy
   expect(plan.renewalsAuto).toHaveLength(0);
   expect(plan.renewalsConfirm).toHaveLength(0);
 });
+
+it('REGRESSION (review MEDIUM-5): an expiry-corrected policy is not paired by an unrelated new policy on the same vehicle', () => {
+    const exPol = {
+      id: 'pol-corr', serie: 'S-CORR', insurer: 'GROUPAMA', type: 'RCA', clientId: 'cl-1',
+      vehicleId: 'veh-1', vin: 'VINCORR0000000001', plate: null,
+      expiry: { y: 2026, m: 8, d: 31 }, status: 'active',
+    };
+    const corrected = row({ serie: 'S-CORR', vin: 'VINCORR0000000001', end: { y: 2026, m: 12, d: 31 }, insuredName: 'POPESCU ION', phoneRaw: '0744 111222' });
+    const unrelated = row({ serie: 'S-OTHER', vin: 'VINCORR0000000001', end: { y: 2027, m: 9, d: 30 }, rowIndex: 2, insuredName: 'POPESCU ION', phoneRaw: '0744 111222' });
+    const plan = planImport(
+      [corrected, unrelated],
+      snap({ policies: [exPol], clients: [{ id: 'cl-1', normalizedName: 'POPESCU ION', phones: ['+40744111222'] }], phones: [{ e164: '+40744111222', status: 'valid', optedOut: false, clientIds: ['cl-1'] }] }),
+      T, 7,
+    );
+    expect(plan.expiryCorrections).toHaveLength(1);
+    // the DB row for S-CORR must not be a renewal candidate; the batch pair (corrected excluded) leaves only S-OTHER alone
+    expect(plan.renewalsAuto.every(r => r.oldPolicyId !== 'pol-corr')).toBe(true);
+  });
+
+  it('REGRESSION (review HIGH-4): VIN drift under the same (insurer, serie) opens a vehicle-change confirmation', () => {
+    const exPol = {
+      id: 'pol-vd', serie: 'S-VD', insurer: 'GROUPAMA', type: 'RCA', clientId: 'cl-1',
+      vehicleId: 'veh-1', vin: 'VINOLD00000000001', plate: 'AG01AAA',
+      expiry: { y: 2027, m: 7, d: 31 }, status: 'active',
+    };
+    const plan = planImport(
+      [row({ serie: 'S-VD', vin: 'VINNEW00000000002', insuredName: 'POPESCU ION', phoneRaw: '0744 111222' })],
+      snap({ policies: [exPol], clients: [{ id: 'cl-1', normalizedName: 'POPESCU ION', phones: ['+40744111222'] }], phones: [{ e164: '+40744111222', status: 'valid', optedOut: false, clientIds: ['cl-1'] }] }),
+      T, 7,
+    );
+    expect(plan.rejects).toHaveLength(0);
+    expect(plan.vehicleChanges).toEqual([
+      { policyId: 'pol-vd', serie: 'S-VD', insurer: 'GROUPAMA', oldVin: 'VINOLD00000000001', newVin: 'VINNEW00000000002', oldPlate: 'AG01AAA', newPlate: 'AG01AAA', rowIndex: 1 },
+    ]);
+});

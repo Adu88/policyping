@@ -46,6 +46,7 @@ rejects: RowError[];
 suppressionSuggestions: { phone: string; clientCount: number; reason: 'frequency' | 'agent-phone' }[];
 phoneConflicts: { phone: string; names: string[] }[];
 possiblyLapsed: { policyId: string; serie: string; insurer: string }[];
+vehicleChanges: { policyId: string; serie: string; insurer: string; oldVin: string | null; newVin: string | null; oldPlate: string | null; newPlate: string | null; rowIndex: number }[];
 sanity: { blocked: boolean; reasons: string[] };
 coverageWarning: { uncoveredDays: number } | null;
 };

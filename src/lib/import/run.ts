@@ -61,7 +61,10 @@ try {
   }
 
   const n = parsed.rows.length;
-  const politeScurte = parsed.rows.filter(r => diffDays(r.start, r.end) <= Math.max(...offsets) + 25).length;
+  // "Short policy" = validity so short the largest offset covers most of it —
+// max(offsets) + ~25 days ≈ the spec's ≤1-month bucket for default [7,1] offsets.
+const SHORT_POLICY_MARGIN_DAYS = 25;
+const politeScurte = parsed.rows.filter(r => diffDays(r.start, r.end) <= Math.max(...offsets) + SHORT_POLICY_MARGIN_DAYS).length;
   const counts = {
     rowCount: n,
     nullPlatePct: n === 0 ? 0 : (parsed.rows.filter(r => r.plate == null).length / n) * 100,

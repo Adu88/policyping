@@ -13,7 +13,7 @@ rows: RawPolicyRow[], existing: ExistingSnapshot, today: CalDate, maxOffsetDays:
 const plan: ImportPlan = {
   newPolicies: [], updates: [], renewalsAuto: [], renewalsConfirm: [],
   expiryCorrections: [], duplicateSuspects: [], rejects: [],
-  suppressionSuggestions: [], phoneConflicts: [], possiblyLapsed: [],
+  suppressionSuggestions: [], phoneConflicts: [], possiblyLapsed: [], vehicleChanges: [],
   sanity: { blocked: false, reasons: [] }, coverageWarning: null,
 };
 
@@ -47,6 +47,14 @@ for (const r of rows) {
     continue;
   }
 
+  if (!sameVehicle && (r.vin ?? r.plate) != null && (ex.vin ?? ex.plate) != null) {
+    // Vehicle identity drifted under the same (insurer, serie) — never silently
+    // rebind; a human confirms via the worklist (review HIGH-4).
+    plan.vehicleChanges.push({
+      policyId: ex.id, serie: ex.serie, insurer: ex.insurer,
+      oldVin: ex.vin, newVin: r.vin, oldPlate: ex.plate, newPlate: r.plate, rowIndex: r.rowIndex,
+    });
+  }
   if (cmpCalDate(ex.expiry, r.end) !== 0) {
     plan.expiryCorrections.push({ policyId: ex.id, oldExpiry: ex.expiry, newExpiry: r.end, rowIndex: r.rowIndex });
   }
@@ -121,8 +129,11 @@ const batch: Cand[] = rows
     clientKey: normalizeText(r.insuredName),
     start: r.start, end: r.end, rowIndex: r.rowIndex, policyId: null,
   }));
+// MEDIUM-5: policies targeted by THIS batch (updates/corrections) must not act
+// as stale-expiry renewal candidates — their fresh reminders would be cancelled.
+const batchKeys = new Set(rows.map(r => key(r.insurer, r.serie)));
 const db: Cand[] = existing.policies
-  .filter(p => p.status === 'active')
+  .filter(p => p.status === 'active' && !batchKeys.has(key(p.insurer, p.serie)))
   .map(p => {
     const c = existing.clients.find(x => x.id === p.clientId);
     return { vehicleKey: p.vin ?? p.plate ?? null, type: p.type,

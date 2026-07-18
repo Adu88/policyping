@@ -20,10 +20,20 @@ export const dynamic = 'force-dynamic';
  * reminder update. Out-of-order statuses are absorbed by the monotonic rank
  * guard inside applyDlrToReminders.
  */
+function ipAllowed(req: Request): boolean {
+  const allow = (process.env.SENDSMS_DLR_ALLOWED_IPS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (allow.length === 0) return true; // allowlist not configured — token auth is the boundary
+  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
+  return allow.includes(ip);
+}
+
 export async function GET(
 req: Request,
 ctx: { params: Promise<{ token: string }> },
 ): Promise<NextResponse> {
+if (!ipAllowed(req)) {
+  return NextResponse.json({ error: 'not found' }, { status: 404 });
+}
 const { token } = await ctx.params;
 const db = getServiceDb();
 const orgId = await getOrgIdByCallbackToken(db, token);
