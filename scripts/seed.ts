@@ -23,7 +23,15 @@ async function main() {
     .from(organizations)
     .where(eq(organizations.name, orgName));
   if (existing.length > 0) {
-    console.log('org already seeded:', existing[0].id, '— nothing to do (idempotent)');
+    if (process.env.SEED_USER_ID) {
+      await db
+        .insert(profiles)
+        .values({ userId: process.env.SEED_USER_ID, orgId: existing[0].id, role: 'owner' })
+        .onConflictDoNothing();
+      console.log('org already seeded:', existing[0].id, '— profile linked to', process.env.SEED_USER_ID);
+    } else {
+      console.log('org already seeded:', existing[0].id, '— nothing to do (idempotent)');
+    }
     await sql.end();
     process.exit(0);
   }

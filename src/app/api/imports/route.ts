@@ -11,6 +11,11 @@ const { storagePath, filename } = await req.json();
 if (typeof storagePath !== 'string' || typeof filename !== 'string') {
   return NextResponse.json({ error: 'cerere invalidă' }, { status: 400 });
 }
+// The service-role download bypasses storage RLS — the path MUST live inside
+// this org's prefix or any tenant could import another tenant's export (review CRITICAL-2).
+if (!storagePath.startsWith(`${session.orgId}/`) || storagePath.includes('..')) {
+  return NextResponse.json({ error: 'cerere invalidă' }, { status: 400 });
+}
 
 const db = getServiceDb();
 try {

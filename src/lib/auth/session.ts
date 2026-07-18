@@ -31,6 +31,36 @@ export async function resolveOrgContext(deps: SessionDeps): Promise<OrgContext |
   };
 }
 
+/** Structural view of the supabase client used by session resolution. */
+export type SupabaseLikeClient = {
+  auth: { getUser(): Promise<{ data: { user: { id: string; email?: string | null } | null } }> };
+  from(table: string): {
+    select(cols: string): {
+      eq(col: string, v: string): { maybeSingle(): PromiseLike<{ data: Record<string, unknown> | null }> };
+    };
+  };
+};
+
+/** Query wiring shared by requireOrg/getSessionOrg — injectable for integration tests. */
+export function supabaseSessionDeps(supabase: SupabaseLikeClient): SessionDeps {
+  return {
+    getUser: async () => {
+      const { data } = await supabase.auth.getUser();
+      if (!data.user) return null;
+      return { id: data.user.id, email: data.user.email ?? '' };
+    },
+    getProfile: async (userId) => {
+      const { data } = await supabase.from('profiles').select('org_id, role').eq('user_id', userId).maybeSingle();
+      if (!data) return null;
+      return { orgId: data.org_id as string, role: data.role as 'owner' | 'member' };
+    },
+    getOrgName: async (orgId) => {
+      const { data } = await supabase.from('organizations').select('name').eq('id', orgId).maybeSingle();
+      return data ? (data.name as string) : null;
+    },
+  };
+}
+
 export async function requireOrg(): Promise<OrgContext> {
   const supabase = await createSupabaseServerClient();
   const ctx = await resolveOrgContext({

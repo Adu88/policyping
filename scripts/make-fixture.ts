@@ -50,7 +50,7 @@ H({ Serie: 'S-COM', Asigurat: 'IONIȚĂ ȘERBAN', Telefon: '0712 222333', 'Nr.In
 ...Array.from({ length: 10 }, (_, i) =>
   H({ Serie: `S-OK-${i + 1}`, Asigurat: `CLIENT NORMAL ${i + 1}`, Telefon: `074400${String(1000 + i).slice(1)}`,
       'Nr.Inmatriculare': `AG3${i}OK`, 'Serie Sasiu': `VINOK0000000000${String(10 + i)}`,
-      Valabilitate: V(`0${(i % 8) + 1}/01/2027`, `0${(i % 8) + 1}/01/2028`.replace('01/2028', '01/2028')) })),
+      Valabilitate: V(`0${(i % 8) + 1}/01/2027`, `0${(i % 8) + 1}/01/2028`) })),
 ];
 
 const ws = XLSX.utils.json_to_sheet(rows);

@@ -50,9 +50,7 @@ async send(msg: OutboundSms): Promise<SendResult> {
     parts: seg.segments,
   };
   outbox.push({ msg, result, at: new Date() });
-  console.info(
-    `[stub-sms] to=${msg.to} parts=${seg.segments} reminders=${msg.reminderIds.join(',')} text="${text}"`,
-  );
+  console.info(`[stub-sms] to=***${msg.to.slice(-3)} chars=${msg.text.length} reminders=${msg.reminderIds.length}`);
   return result;
 }
 }

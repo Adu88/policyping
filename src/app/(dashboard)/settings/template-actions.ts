@@ -1,7 +1,7 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { getServiceDb } from '@/db/client';
-import { getSessionOrg } from '@/lib/auth/session';
+import { getSessionOrg, requireOrg } from '@/lib/auth/session';
 import { getOrg } from '@/db/repo/orgs';
 import { getTemplate, upsertTemplate } from '@/db/repo/messages';
 import { renderTemplate } from '@/lib/templates/render';

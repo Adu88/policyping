@@ -193,4 +193,13 @@ describe('clients repo', () => {
     expect(byE164.get('+40744324853')).toBe(true);
     expect(byE164.get('+40726154346')).toBe(false);
   });
+
+  it('REGRESSION (review MEDIUM-8): setPhoneOptOut is a cross-org no-op — GDPR toggle cannot cross tenants', async () => {
+    const orgA = await makeOrg('A');
+    const orgB = await makeOrg('B');
+    const phoneA = await upsertPhone(orgA.id, testDb, { e164: '+40744324853', status: 'valid', rawValue: null });
+    expect(await setPhoneOptOut(orgB.id, testDb, phoneA.id, true)).toBe(0);
+    const phones = await upsertPhone(orgA.id, testDb, { e164: '+40744324853', status: 'valid', rawValue: null });
+    expect(phones.optedOut).toBe(false);
+  });
 });

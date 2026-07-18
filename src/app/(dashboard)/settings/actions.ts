@@ -1,7 +1,7 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { getServiceDb } from '@/db/client';
-import { getSessionOrg } from '@/lib/auth/session';
+import { getSessionOrg, requireOrg } from '@/lib/auth/session';
 import { updateOrgSettings } from '@/db/repo/orgs';   // simple jsonb update, org-first — add alongside listOrgs
 import { regeneratePendingReminders } from '@/db/repo/reminders';
 import { todayInBucharest } from '@/lib/dates';

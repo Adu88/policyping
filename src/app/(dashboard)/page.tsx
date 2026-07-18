@@ -1,6 +1,6 @@
 import { requireOrg } from '@/lib/auth/session';
 import { getPooledDb } from '@/db/client';
-import { listExpiringPolicies, listPolicyFilterOptions, type ExpiringFilter } from '@/db/repo/policies';
+import { EXPIRING_PAGE_LIMIT, listExpiringPolicies, listPolicyFilterOptions, type ExpiringFilter } from '@/db/repo/policies';
 import { todayInBucharest } from '@/lib/dates';
 import { ExpiringFilters } from '@/components/ExpiringFilters';
 import { ExpiringTable } from '@/components/ExpiringTable';
@@ -26,7 +26,7 @@ export default async function ExpiringSoonPage({ searchParams }: { searchParams:
     q: first(params.cauta) || undefined,
   };
   const today = todayInBucharest();
-  const [rows, options] = await Promise.all([
+  const [{ rows, total }, options] = await Promise.all([
     listExpiringPolicies(ctx.orgId, today, filter, db),
     listPolicyFilterOptions(ctx.orgId, db),
   ]);
@@ -37,7 +37,11 @@ export default async function ExpiringSoonPage({ searchParams }: { searchParams:
     <section className="flex flex-col gap-4">
       <h1 className="text-xl font-semibold">Polițe care expiră curând</h1>
       <ExpiringFilters options={options} current={current} />
-      <p className="text-sm text-gray-500">{rows.length} polițe găsite</p>
+      <p className="text-sm text-gray-500">
+        {total > EXPIRING_PAGE_LIMIT
+          ? `primele ${EXPIRING_PAGE_LIMIT} din ${total} polițe — rafinați filtrele`
+          : `${total} polițe găsite`}
+      </p>
       <ExpiringTable rows={rows} />
     </section>
   );

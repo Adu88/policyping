@@ -1,6 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../client';
-import { addDays, toIsoDate, type CalDate } from '../../lib/dates';
+import { addDays, todayInBucharest, toIsoDate, type CalDate } from '../../lib/dates';
 import { normalizeText } from '../../lib/normalize';
 import { policies, reminders, vehicles } from '../schema';
 
@@ -169,12 +169,16 @@ export type ExpiringPolicyRow = {
   nextReminderStatus: string | null;
 };
 
+export const EXPIRING_PAGE_LIMIT = 500;
+
+export type ExpiringResult = { rows: ExpiringPolicyRow[]; total: number };
+
 export async function listExpiringPolicies(
   orgId: string,
   today: CalDate,
   filter: ExpiringFilter,
   db: Db,
-): Promise<ExpiringPolicyRow[]> {
+): Promise<ExpiringResult> {
   const todayIso = toIsoDate(today);
   const horizonIso = toIsoDate(addDays(today, filter.withinDays));
   const conditions = [
@@ -205,7 +209,8 @@ export async function listExpiringPolicies(
   }
   const where = sql.join(conditions, sql.raw(' AND '));
   const result = await db.execute(sql`
-    SELECT p.id AS policy_id, p.serie, p.insurer, p.type, p.subtype,
+    SELECT count(*) OVER() AS total_count,
+           p.id AS policy_id, p.serie, p.insurer, p.type, p.subtype,
            p.expiry_date::text AS expiry_date,
            c.id AS client_id, c.full_name AS client_name,
            v.plate, v.vin,
@@ -233,8 +238,9 @@ export async function listExpiringPolicies(
     ORDER BY p.expiry_date ASC, c.full_name ASC
     LIMIT 500
   `);
-  const rows = Array.from(result as Iterable<Record<string, unknown>>);
-  return rows.map((r) => ({
+  const raw = Array.from(result as Iterable<Record<string, unknown>>);
+  const total = raw.length > 0 ? Number(raw[0].total_count) : 0;
+  const rows: ExpiringPolicyRow[] = raw.map((r) => ({
     policyId: r.policy_id as string,
     serie: r.serie as string,
     insurer: r.insurer as string,
@@ -251,6 +257,7 @@ export async function listExpiringPolicies(
     nextReminderDate: (r.next_reminder_date as string | null) ?? null,
     nextReminderStatus: (r.next_reminder_status as string | null) ?? null,
   }));
+  return { rows, total };
 }
 
 export type FilterOptions = { types: string[]; insurers: string[] };
@@ -279,6 +286,8 @@ await db.transaction(async (tx) => {
 }
 
 export async function countExpiringTomorrowWithoutPhone(orgId: string, db: Db): Promise<number> {
+  // Calendar decision in JS via the tested Bucharest helpers — never tz math in SQL (review HIGH-3).
+  const tomorrowIso = toIsoDate(addDays(todayInBucharest(), 1));
   const rows = await db.execute(sql`
     select count(*)::int as n
     from policies p
@@ -291,7 +300,7 @@ export async function countExpiringTomorrowWithoutPhone(orgId: string, db: Db): 
       limit 1
     ) ph on true
     where p.org_id = ${orgId} and p.status = 'active'
-      and p.expiry_date = (current_date at time zone 'Europe/Bucharest')::date + 1
+      and p.expiry_date = ${tomorrowIso}
       and ph.e164 is null`);
   return (rows as unknown as { n: number }[])[0]?.n ?? 0;
 }

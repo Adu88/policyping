@@ -1,17 +1,17 @@
 import { getServiceDb } from '@/db/client';
-import { getSessionOrg } from '@/lib/auth/session';
+import { getSessionOrg, requireOrg } from '@/lib/auth/session';
 import { getOrg } from '@/db/repo/orgs';
 import { getTemplate } from '@/db/repo/messages';
 import { saveSettings } from './actions';
 import { TemplateEditor } from './TemplateEditor';
 
 export default async function SettingsPage() {
-const session = await getSessionOrg();
+const session = await requireOrg();
 const db = getServiceDb();
-const org = await getOrg(session!.orgId, db);
+const org = await getOrg(session.orgId, db);
 const settings = org!.settings;
-const tplAuto = await getTemplate(session!.orgId, db, 'auto');
-const tplNonAuto = await getTemplate(session!.orgId, db, 'non_auto');
+const tplAuto = await getTemplate(session.orgId, db, 'auto');
+const tplNonAuto = await getTemplate(session.orgId, db, 'non_auto');
 return (
   <main className="mx-auto max-w-2xl space-y-8 p-6">
     <h1 className="text-2xl font-semibold">Setări</h1>

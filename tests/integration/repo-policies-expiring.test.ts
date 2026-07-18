@@ -46,13 +46,13 @@ describe('listExpiringPolicies', () => {
   });
 
   it('returns only active in-window policies of the requested org', async () => {
-    const rows = await listExpiringPolicies(orgId, today, { withinDays: 30 }, db);
+    const { rows } = await listExpiringPolicies(orgId, today, { withinDays: 30 }, db);
     expect(rows.map((r) => r.serie).sort()).toEqual(['RCA-001', 'RCA-002']);
     expect(rows.every((r) => r.policyId.length > 0)).toBe(true);
   });
 
   it('sorts by expiry and exposes phone and next pending reminder', async () => {
-    const rows = await listExpiringPolicies(orgId, today, { withinDays: 30 }, db);
+    const { rows } = await listExpiringPolicies(orgId, today, { withinDays: 30 }, db);
     expect(rows[0].serie).toBe('RCA-001');
     expect(rows[0].phoneE164).toBe('+40721111111');
     expect(rows[0].phoneStatus).toBe('valid');
@@ -62,24 +62,24 @@ describe('listExpiringPolicies', () => {
   });
 
   it('filters by type and by missing phone status', async () => {
-    const casco = await listExpiringPolicies(orgId, today, { withinDays: 30, type: 'CASCO' }, db);
+    const { rows: casco } = await listExpiringPolicies(orgId, today, { withinDays: 30, type: 'CASCO' }, db);
     expect(casco).toHaveLength(1);
     expect(casco[0].serie).toBe('RCA-002');
-    const missing = await listExpiringPolicies(orgId, today, { withinDays: 30, phoneStatus: 'missing' }, db);
+    const { rows: missing } = await listExpiringPolicies(orgId, today, { withinDays: 30, phoneStatus: 'missing' }, db);
     expect(missing).toHaveLength(1);
     expect(missing[0].serie).toBe('RCA-002');
   });
 
   it('searches by plate case-insensitively', async () => {
-    const rows = await listExpiringPolicies(orgId, today, { withinDays: 30, q: 'ag15' }, db);
+    const { rows } = await listExpiringPolicies(orgId, today, { withinDays: 30, q: 'ag15' }, db);
     expect(rows).toHaveLength(1);
     expect(rows[0].plate).toBe('AG15MVO');
   });
 
   it('filters by expiry month and by reminder status', async () => {
-    const aug = await listExpiringPolicies(orgId, today, { withinDays: 60, month: '2026-08' }, db);
+    const { rows: aug } = await listExpiringPolicies(orgId, today, { withinDays: 60, month: '2026-08' }, db);
     expect(aug.map((r) => r.serie)).toEqual(['RCA-002']);
-    const withPending = await listExpiringPolicies(orgId, today, { withinDays: 60, reminderStatus: 'pending' }, db);
+    const { rows: withPending } = await listExpiringPolicies(orgId, today, { withinDays: 60, reminderStatus: 'pending' }, db);
     expect(withPending.map((r) => r.serie)).toEqual(['RCA-002']);
   });
 

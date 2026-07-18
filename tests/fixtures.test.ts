@@ -17,7 +17,7 @@ it('parses all 30 rows with the strict manifest', () => {
   expect(parsed.ok).toBe(true);
   if (parsed.ok) {
     expect(parsed.rows.length + parsed.errors.length).toBe(30);
-    expect(parsed.errors.length).toBeLessThanOrEqual(1);
+    expect(parsed.errors).toEqual([]);
   }
 });
 it('planImport reproduces every trap: suggestion, intra-batch renewal, no BOCIU pairing, duplicate suspect', () => {
