@@ -181,3 +181,109 @@ export async function seedWorklistItem(
     .returning({ id: worklistItems.id });
   return w.id;
 }
+
+export async function seedClient(
+  db: Db,
+  orgId: string,
+  fullName: string,
+  opts: { phone?: { e164: string; status: 'valid' | 'suspect'; optedOut?: boolean; rawValue?: string } } = {},
+): Promise<string> {
+  const [client] = await db
+    .insert(schema.clients)
+    .values({
+      orgId,
+      fullName,
+      normalizedName: fullName.toUpperCase(),
+      salutationName: null,
+      isCompany: false,
+    })
+    .returning({ id: schema.clients.id });
+  if (opts.phone) {
+    const [phone] = await db
+      .insert(schema.contactPhones)
+      .values({
+        orgId,
+        e164: opts.phone.e164,
+        status: opts.phone.status,
+        optedOut: opts.phone.optedOut ?? false,
+        rawValue: opts.phone.rawValue ?? opts.phone.e164,
+      })
+      .returning({ id: schema.contactPhones.id });
+    await db.insert(schema.clientPhones).values({ clientId: client.id, phoneId: phone.id });
+  }
+  return client.id;
+}
+
+export async function seedPolicyFor(
+  db: Db,
+  orgId: string,
+  clientId: string,
+  opts: {
+    serie: string;
+    type?: string;
+    insurer?: string;
+    expiry: string;
+    status?: 'active' | 'renewed' | 'expired' | 'cancelled' | 'sold' | 'muted';
+    plate?: string | null;
+    vin?: string | null;
+  },
+): Promise<string> {
+  let vehicleId: string | null = null;
+  if (opts.plate !== undefined || opts.vin !== undefined) {
+    const [vehicle] = await db
+      .insert(schema.vehicles)
+      .values({ orgId, plate: opts.plate ?? null, vin: opts.vin ?? null })
+      .returning({ id: schema.vehicles.id });
+    vehicleId = vehicle.id;
+  }
+  const [policy] = await db
+    .insert(schema.policies)
+    .values({
+      orgId,
+      clientId,
+      vehicleId,
+      serie: opts.serie,
+      insurer: opts.insurer ?? 'ALLIANZ',
+      type: opts.type ?? 'RCA',
+      subtype: null,
+      issueDate: '2026-01-10',
+      startDate: '2026-01-15',
+      expiryDate: opts.expiry,
+      status: opts.status ?? 'active',
+    })
+    .returning({ id: schema.policies.id });
+  return policy.id;
+}
+
+export async function seedReminderFor(
+  db: Db,
+  orgId: string,
+  policyId: string,
+  opts: {
+    scheduledFor: string;
+    expirySnapshot: string;
+    status?: 'pending' | 'claimed' | 'sent' | 'delivered' | 'failed' | 'failed_expired' | 'skipped' | 'cancelled';
+    offsetDays?: number;
+    attempts?: number;
+    error?: string | null;
+    skipReason?: string | null;
+    sentAt?: Date | null;
+  },
+): Promise<string> {
+  const [r] = await db
+    .insert(schema.reminders)
+    .values({
+      orgId,
+      policyId,
+      scheduledFor: opts.scheduledFor,
+      offsetDays: opts.offsetDays ?? 7,
+      expirySnapshot: opts.expirySnapshot,
+      status: opts.status ?? 'pending',
+      attempts: opts.attempts ?? 0,
+      error: opts.error ?? null,
+      skipReason: opts.skipReason ?? null,
+      sentAt: opts.sentAt ?? null,
+    })
+    .returning({ id: schema.reminders.id });
+  return r.id;
+}
