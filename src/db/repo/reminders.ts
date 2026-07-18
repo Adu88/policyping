@@ -257,3 +257,32 @@ export async function listFailedReminders(orgId: string, db: Db): Promise<Failed
     error: (x.error as string) ?? null,
   }));
 }
+
+import { computeReminders } from '@/lib/reminders/schedule';
+import type { CalDate } from '@/lib/dates';
+import { toIsoDate } from '@/lib/dates';
+
+export async function regeneratePendingReminders(orgId: string, db: Db, offsets: number[], today: CalDate): Promise<{ cancelled: number; created: number }> {
+return db.transaction(async (tx) => {
+  const affected = await tx.execute(sql`
+    update reminders set status='cancelled'
+    where org_id=${orgId} and status='pending'
+    returning policy_id, expiry_snapshot`);
+  const policies = new Map<string, string>();
+  for (const r of affected as unknown as { policy_id: string; expiry_snapshot: string }[]) {
+    policies.set(r.policy_id, r.expiry_snapshot);
+  }
+  let created = 0;
+  for (const [policyId, expiryIso] of policies) {
+    const [y, m, d] = expiryIso.split('-').map(Number);
+    const drafts = computeReminders({ y, m, d }, offsets, today);
+    for (const dft of drafts) {
+      await tx.execute(sql`
+        insert into reminders (org_id, policy_id, scheduled_for, offset_days, expiry_snapshot, status)
+        values (${orgId}, ${policyId}, ${toIsoDate(dft.scheduledFor)}, ${dft.offsetDays}, ${expiryIso}, 'pending')`);
+      created++;
+    }
+  }
+  return { cancelled: (affected as unknown as unknown[]).length, created };
+});
+}
