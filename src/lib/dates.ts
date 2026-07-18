@@ -81,3 +81,32 @@ const num = (type: 'year' | 'month' | 'day'): number => {
 };
 return { y: num('year'), m: num('month'), d: num('day') };
 }
+
+/** Excel 1900-date-system: serial 25569 corresponds to 1970-01-01. */
+const EXCEL_EPOCH_OFFSET_DAYS = 25569;
+
+/**
+ * Convert an Excel 1900-date-system serial to a CalDate.
+ * Fractional part (time of day) is truncated. NEVER routes through `Date`,
+ * so there is no UTC off-by-one hazard (spec §7.3).
+ * Serials < 61 fall in Excel's 1900 leap-year-bug zone (before 1900-03-01)
+ * and are outside this product's domain: RangeError.
+ */
+export function excelSerialToCalDate(serial: number): CalDate {
+if (!Number.isFinite(serial)) {
+  throw new RangeError(`Excel serial is not a finite number: ${serial}`);
+}
+const whole = Math.floor(serial);
+if (whole < 61) {
+  throw new RangeError(
+    `Excel serial ${serial} predates 1900-03-01 (1900 leap-bug zone) and is unsupported`,
+  );
+}
+return civilFromDays(whole - EXCEL_EPOCH_OFFSET_DAYS);
+}
+
+/** Spec §7.3: a policy expiry must fall within [today − 1y, today + 2y]. */
+export function expiryWithinBounds(expiry: CalDate, today: CalDate): boolean {
+const delta = diffDays(today, expiry); // expiry − today
+return delta >= -365 && delta <= 730;
+}

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, calDate, cmpCalDate, diffDays, todayInBucharest, toIsoDate } from './dates';
+import {
+addDays,
+calDate,
+cmpCalDate,
+diffDays,
+excelSerialToCalDate,
+expiryWithinBounds,
+todayInBucharest,
+toIsoDate,
+} from './dates';
 
 describe('calDate / toIsoDate', () => {
 it('builds a CalDate literal', () => {
@@ -85,5 +94,55 @@ it('handles the fall-back day (25 Oct 2026, EEST → EET at 01:00Z)', () => {
   expect(todayInBucharest(new Date('2026-10-24T21:30:00Z'))).toEqual({ y: 2026, m: 10, d: 25 });
   // After the switch (+2): 22:30Z on 25 Oct = 00:30 on 26 Oct
   expect(todayInBucharest(new Date('2026-10-25T22:30:00Z'))).toEqual({ y: 2026, m: 10, d: 26 });
+});
+});
+
+describe('excelSerialToCalDate', () => {
+it('converts a known 1900-system serial (45489 = 2024-07-16)', () => {
+  expect(excelSerialToCalDate(45489)).toEqual({ y: 2024, m: 7, d: 16 });
+});
+
+it('truncates the time fraction of a datetime cell', () => {
+  expect(excelSerialToCalDate(45489.4271)).toEqual({ y: 2024, m: 7, d: 16 });
+});
+
+it('hits the Unix epoch anchor (25569 = 1970-01-01)', () => {
+  expect(excelSerialToCalDate(25569)).toEqual({ y: 1970, m: 1, d: 1 });
+});
+
+it('converts a current-era serial (46213 = 2026-07-10)', () => {
+  expect(excelSerialToCalDate(46213)).toEqual({ y: 2026, m: 7, d: 10 });
+});
+
+it('is exact on an EU DST-switch day (45746 = 2025-03-30) — pure arithmetic, no UTC round trip', () => {
+  expect(excelSerialToCalDate(45746)).toEqual({ y: 2025, m: 3, d: 30 });
+});
+
+it('throws RangeError for the 1900 leap-bug zone and non-finite input', () => {
+  expect(() => excelSerialToCalDate(60)).toThrow(RangeError);
+  expect(() => excelSerialToCalDate(0)).toThrow(RangeError);
+  expect(() => excelSerialToCalDate(Number.NaN)).toThrow(RangeError);
+});
+});
+
+describe('expiryWithinBounds', () => {
+const today = calDate(2026, 7, 18);
+
+it('accepts an expiry in the near future', () => {
+  expect(expiryWithinBounds(calDate(2026, 8, 1), today)).toBe(true);
+});
+
+it('accepts exactly today − 365 and rejects one day earlier', () => {
+  expect(expiryWithinBounds(calDate(2025, 7, 18), today)).toBe(true);  // −365
+  expect(expiryWithinBounds(calDate(2025, 7, 17), today)).toBe(false); // −366
+});
+
+it('accepts exactly today + 730 and rejects one day later', () => {
+  expect(expiryWithinBounds(calDate(2028, 7, 17), today)).toBe(true);  // +730 (2028 is leap)
+  expect(expiryWithinBounds(calDate(2028, 7, 18), today)).toBe(false); // +731
+});
+
+it('accepts today itself', () => {
+  expect(expiryWithinBounds(today, today)).toBe(true);
 });
 });
