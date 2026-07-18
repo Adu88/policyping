@@ -28,3 +28,12 @@ export function getServiceSupabase(): SupabaseClient {
   if (!key) throw new Error('SUPABASE_SERVICE_ROLE_KEY is not set');
   return createClient(url, key, { auth: { persistSession: false } });
 }
+
+/**
+ * Service-path DB for cron/webhook/import code (slices C-G import this name).
+ * DATABASE_URL is the service connection (Supabase pooler with service creds
+ * in prod; the local stack in dev/test) — same pool as getDb, named for intent.
+ */
+export function getServiceDb(): Db {
+  return getDb();
+}
