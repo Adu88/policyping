@@ -38,8 +38,9 @@ fetchImpl?: typeof fetch;
 
 const E164_RO = /^\+40\d{9}$/;
 
-// Cycle 1 keeps error mapping deliberately dumb (every API failure retryable);
-// Cycle 2 drives the real NON_RETRYABLE_API_STATUSES mapping test-first.
+// -64 (out of credit) is intentionally NOT here: a later cron run after a
+// top-up should retry it. Everything in this set is a permanent request defect.
+const NON_RETRYABLE_API_STATUSES = new Set([-1, -2, -4, -8, -32]);
 
 export class SendSmsRoSender implements MessageSender {
 constructor(private readonly cfg: SendSmsRoConfig) {}
@@ -116,11 +117,10 @@ async send(msg: OutboundSms): Promise<SendResult> {
   }
 
   const status = body.status ?? 0;
-  // Cycle-1 placeholder mapping: every API error retryable. Refined in Cycle 2.
   return {
     ok: false,
     error: `sendsms: API status ${status} (${body.message ?? 'no message'})`,
-    retryable: true,
+    retryable: !NON_RETRYABLE_API_STATUSES.has(status),
   };
 }
 }

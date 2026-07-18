@@ -35,7 +35,7 @@ it('sends via GET to the JSON endpoint with the documented parameters', async ()
   const result = await sender.send(MSG);
 
   expect(fetchMock).toHaveBeenCalledTimes(1);
-  const calledUrl = new URL(fetchMock.mock.calls[0][0] as string);
+  const calledUrl = new URL((fetchMock.mock.calls[0] as unknown as [string])[0]);
   expect(`${calledUrl.origin}${calledUrl.pathname}`).toBe(SENDSMS_JSON_ENDPOINT);
   const p = calledUrl.searchParams;
   expect(p.get('action')).toBe('message_send');
@@ -90,6 +90,76 @@ it('rejects empty text without calling the API', async () => {
   expect(result.ok).toBe(false);
   if (result.ok) return;
   expect(result.retryable).toBe(false);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+});
+
+describe('SendSmsRoSender error mapping', () => {
+it.each([
+  [-1, false], // no action specified
+  [-2, false], // unknown action
+  [-4, false], // missing required parameter
+  [-8, false], // authentication failure
+  [-32, false], // routing error (bad number)
+  [-64, true], // out of credit -> retry after top-up
+])('maps API status %i to retryable=%s', async (status, retryable) => {
+  const fetchMock = vi.fn(async () => jsonResponse({ status, message: 'err' }));
+  const sender = makeSender(fetchMock as unknown as typeof fetch);
+  const result = await sender.send(MSG);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.retryable).toBe(retryable);
+  expect(result.error).toContain(String(status));
+});
+
+it('treats network failures as retryable', async () => {
+  const fetchMock = vi.fn(async () => {
+    throw new Error('ECONNRESET');
+  });
+  const sender = makeSender(fetchMock as unknown as typeof fetch);
+  const result = await sender.send(MSG);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.retryable).toBe(true);
+  expect(result.error).toContain('ECONNRESET');
+});
+
+it('treats HTTP 500 as retryable', async () => {
+  const fetchMock = vi.fn(async () => new Response('oops', { status: 500 }));
+  const sender = makeSender(fetchMock as unknown as typeof fetch);
+  const result = await sender.send(MSG);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.retryable).toBe(true);
+  expect(result.error).toContain('500');
+});
+
+it('treats an invalid JSON body as retryable', async () => {
+  const fetchMock = vi.fn(async () => new Response('<html>gateway</html>', { status: 200 }));
+  const sender = makeSender(fetchMock as unknown as typeof fetch);
+  const result = await sender.send(MSG);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.retryable).toBe(true);
+  expect(result.error).toContain('invalid JSON');
+});
+
+it('treats a callback-token lookup failure as retryable and skips the API call', async () => {
+  const fetchMock = vi.fn();
+  const sender = new SendSmsRoSender({
+    username: 'testuser',
+    apiKey: 'testkey',
+    appBaseUrl: 'https://policyping.example.com',
+    resolveCallbackToken: async () => {
+      throw new Error('db unavailable');
+    },
+    fetchImpl: fetchMock as unknown as typeof fetch,
+  });
+  const result = await sender.send(MSG);
+  expect(result.ok).toBe(false);
+  if (result.ok) return;
+  expect(result.retryable).toBe(true);
+  expect(result.error).toContain('db unavailable');
   expect(fetchMock).not.toHaveBeenCalled();
 });
 });
