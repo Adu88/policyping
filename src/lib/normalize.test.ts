@@ -232,3 +232,12 @@ it('exports the binding threshold value', () => {
   expect(NAME_MATCH_THRESHOLD).toBe(0.5);
 });
 });
+
+describe('review fixes — typographic dash separators', () => {
+  it('accepts an en-dash separated mobile as valid', () => {
+    expect(normalizePhone('0744–324853')).toEqual({ e164: '+40744324853', status: 'valid', raw: '0744–324853' });
+  });
+  it('accepts an em-dash separated mobile as valid', () => {
+    expect(normalizePhone('0744—324853').e164).toBe('+40744324853');
+  });
+});

@@ -220,3 +220,25 @@ it('keeps parsing subsequent rows after a reject', () => {
   expect(rows[0].rowIndex).toBe(3);
 });
 });
+
+describe('review fixes — header drift and corrupted input', () => {
+  it('rejects a DUPLICATED required header even when all 14 names are present', () => {
+    const header = [...REQUIRED_HEADERS, 'Telefon'];
+    const result = parse24BrokerXls(buildXlsBuffer([header]));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.headerDiff.missing).toEqual([]);
+      expect(result.headerDiff.extra).toEqual(['Telefon']);
+    }
+  });
+
+  it('returns a Romanian unreadable-file reject for a truncated binary instead of throwing', () => {
+    const good = buildXlsBuffer([[...REQUIRED_HEADERS]]);
+    const truncated = good.slice(0, 100);
+    const result = parse24BrokerXls(truncated);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.headerDiff.extra).toEqual(['fisier corupt sau ilizibil']);
+    }
+  });
+});

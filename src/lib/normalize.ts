@@ -45,7 +45,8 @@ return t;
 const RO_MOBILE_RE = /^07\d{8}$/;
 
 /** Characters that may legitimately separate digit groups inside one number. */
-const PHONE_SEPARATOR_RE = /[\s().-]/g;
+// includes en/em dash — Excel/Word autocorrect substitutes them for hyphens
+const PHONE_SEPARATOR_RE = /[\s().\-\u2013\u2014]/g;
 
 /** Split a multi-value phone cell on / , ; — trimmed, empties dropped (spec §5). */
 export function splitPhoneCandidates(raw: string): string[] {

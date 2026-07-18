@@ -79,7 +79,14 @@ return t === '' ? null : t;
 }
 
 export function parse24BrokerXls(buf: ArrayBuffer): ParseResult {
-const wb = XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: false });
+let wb: XLSX.WorkBook;
+try {
+  wb = XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: false });
+} catch {
+  // Corrupted/truncated binary (e.g. partial browser upload): reject inside the
+  // closed ParseResult union instead of throwing an opaque SheetJS error.
+  return { ok: false, headerDiff: { missing: [], extra: ['fisier corupt sau ilizibil'] } };
+}
 const sheet = wb.Sheets[wb.SheetNames[0]];
 const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
   header: 1,
@@ -89,8 +96,19 @@ const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
 
 const headerRow = (matrix[0] ?? []).map((h) => cellText(h));
 const present = headerRow.filter((h) => h.length > 0);
-const missing = REQUIRED_HEADERS.filter((h) => !present.includes(h));
-const extra = present.filter((h) => !REQUIRED_HEADERS.includes(h));
+// Count occurrences — a DUPLICATED required header is drift too (review HIGH-1):
+// membership checks alone let a doubled column silently win last-index-wins.
+const headerCounts = new Map<string, number>();
+for (const h of present) headerCounts.set(h, (headerCounts.get(h) ?? 0) + 1);
+const missing = REQUIRED_HEADERS.filter((h) => !headerCounts.has(h));
+const extra: string[] = [];
+for (const [h, n] of headerCounts) {
+  if (!(REQUIRED_HEADERS as readonly string[]).includes(h)) {
+    for (let i = 0; i < n; i++) extra.push(h);
+  } else if (n > 1) {
+    for (let i = 0; i < n - 1; i++) extra.push(h);
+  }
+}
 if (missing.length > 0 || extra.length > 0) {
   return { ok: false, headerDiff: { missing, extra } };
 }
