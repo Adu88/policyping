@@ -146,3 +146,11 @@ const end: CalDate = { y: Number(m[6]), m: Number(m[5]), d: Number(m[4]) };
 if (!isRealCalDate(start) || !isRealCalDate(end)) return null;
 return { start, end };
 }
+
+export function nowInBucharest(now: Date = new Date()): { date: CalDate; hour: number } {
+const parts = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Bucharest', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false,
+}).formatToParts(now);
+const get = (t: string) => Number(parts.find(p => p.type === t)!.value);
+return { date: { y: get('year'), m: get('month'), d: get('day') }, hour: get('hour') % 24 };
+}

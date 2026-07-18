@@ -184,3 +184,31 @@ const rows = await db.execute(sql`
 `);
 return (rows as unknown as unknown[]).length;
 }
+
+export async function markSent(orgId: string, db: Db, reminderIds: string[], providerMessageId: string, parts: number): Promise<void> {
+await db.execute(sql`
+  update reminders set status='sent', sent_at=now(), provider_message_id=${providerMessageId},
+    channel_used='sms', attempts=attempts+1, error=null
+  where org_id=${orgId} and id = any(${reminderIds})`);
+void parts; // parts recorded on message log via provider_message_id joins; kept in signature for the digest
+}
+export async function markSkipped(orgId: string, db: Db, reminderIds: string[], reason: string): Promise<void> {
+await db.execute(sql`
+  update reminders set status='skipped', skip_reason=${reason}
+  where org_id=${orgId} and id = any(${reminderIds})`);
+}
+export async function markFailedOrRetry(orgId: string, db: Db, reminderIds: string[], error: string, retryable: boolean, todayIso: string): Promise<void> {
+await db.execute(sql`
+  update reminders set attempts = attempts + 1, error = ${error},
+    status = case
+      when ${retryable} and attempts + 1 < 3 and expiry_snapshot >= ${todayIso} then 'pending'
+      when expiry_snapshot < ${todayIso} then 'failed_expired'
+      else 'failed' end
+  where org_id=${orgId} and id = any(${reminderIds})`);
+}
+export async function countDueToday(orgId: string, db: Db, todayIso: string): Promise<number> {
+const rows = await db.execute(sql`
+  select count(*)::int as n from reminders
+  where org_id=${orgId} and status='pending' and scheduled_for <= ${todayIso}`);
+return (rows as unknown as { n: number }[])[0]?.n ?? 0;
+}

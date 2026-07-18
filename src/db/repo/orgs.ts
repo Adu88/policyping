@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { Db } from '../client';
-import { organizations, type OrgSettings } from '../schema';
+import { messageTemplates, organizations, suppressedPhones, type OrgSettings } from '../schema';
 
 export type OrgRow = {
   id: string;
@@ -43,4 +43,28 @@ export async function updateOrgSettings(
 export async function listOrgIds(db: Db): Promise<string[]> {
   const rows = await db.select({ id: organizations.id }).from(organizations);
   return rows.map((r) => r.id);
+}
+
+export type OrgForSend = {
+id: string; agentDisplayName: string; agentPhone: string | null;
+settings: { offsets: number[]; sendWindow: { startHour: number; endHour: number } };
+templates: { auto: string; nonAuto: string };
+};
+export async function listOrgs(db: Db): Promise<OrgForSend[]> {
+const orgRows = await db.select().from(organizations);
+const tplRows = await db.select().from(messageTemplates);
+return orgRows.map(o => {
+  const auto = tplRows.find(t => t.orgId === o.id && t.variant === 'auto')?.body ?? '';
+  const nonAuto = tplRows.find(t => t.orgId === o.id && t.variant === 'non_auto')?.body ?? '';
+  const s = (o.settings ?? {}) as Partial<OrgForSend['settings']>;
+  return {
+    id: o.id, agentDisplayName: o.agentDisplayName, agentPhone: o.agentPhone,
+    settings: { offsets: s.offsets ?? [7, 1], sendWindow: s.sendWindow ?? { startHour: 9, endHour: 20 } },
+    templates: { auto, nonAuto },
+  };
+});
+}
+export async function getSuppressedSet(orgId: string, db: Db): Promise<Set<string>> {
+const rows = await db.select({ e164: suppressedPhones.e164 }).from(suppressedPhones).where(eq(suppressedPhones.orgId, orgId));
+return new Set(rows.map(r => r.e164));
 }
