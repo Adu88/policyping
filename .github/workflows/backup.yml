@@ -1,0 +1,26 @@
+name: Nightly backup
+on:
+schedule: [{ cron: "15 1 * * *" }]   # 01:15 UTC nightly
+workflow_dispatch:
+jobs:
+backup:
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/checkout@v4
+    - name: Install postgres client
+      run: sudo apt-get update && sudo apt-get install -y postgresql-client
+    - name: Dump database
+      run: pg_dump "$DATABASE_URL" -Fc -f "backup-$(date -u +%Y%m%d).dump"
+      env:
+        DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+    - name: Export opt-out log (CSV, immutable append target)
+      run: psql "$DATABASE_URL" -c "\copy (select e164, opted_out, now() as exported_at from contact_phones where opted_out) to 'optouts-$(date -u +%Y%m%d).csv' csv header"
+      env:
+        DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+    - uses: actions/upload-artifact@v4
+      with:
+        name: db-backup-${{ github.run_id }}
+        path: |
+          backup-*.dump
+          optouts-*.csv
+        retention-days: 30
