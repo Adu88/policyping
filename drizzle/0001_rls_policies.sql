@@ -2,6 +2,10 @@
 -- service_role bypasses RLS (Supabase default) — the cron path is protected
 -- by the repository layer's mandatory orgId scoping (see tests/integration/cron-path-isolation.test.ts).
 
+-- Defensive: drop profile rows whose auth user no longer exists (possible on
+-- pre-FK databases; no-op on a fresh deploy).
+DELETE FROM "profiles" WHERE "user_id" NOT IN (SELECT id FROM auth.users);
+--> statement-breakpoint
 ALTER TABLE "profiles"
   ADD CONSTRAINT "profiles_user_id_auth_users_fk"
   FOREIGN KEY ("user_id") REFERENCES auth.users("id") ON DELETE CASCADE;
