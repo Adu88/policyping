@@ -37,3 +37,8 @@ export function getServiceSupabase(): SupabaseClient {
 export function getServiceDb(): Db {
   return getDb();
 }
+
+/** Pooled DB for dashboard server components (slice F name for the same pool). */
+export function getPooledDb(): Db {
+  return getDb();
+}

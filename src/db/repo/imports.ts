@@ -61,3 +61,27 @@ export async function listImportRuns(orgId: string, db: Db): Promise<ImportRunRo
     .where(eq(importRuns.orgId, orgId))
     .orderBy(desc(importRuns.createdAt));
 }
+
+export type LatestImport = {
+  id: string;
+  filename: string;
+  createdAt: Date;
+  counts: unknown;
+  report: unknown;
+};
+
+export async function getLatestDoneImport(orgId: string, db: Db): Promise<LatestImport | null> {
+  const rows = await db
+    .select({
+      id: importRuns.id,
+      filename: importRuns.filename,
+      createdAt: importRuns.createdAt,
+      counts: importRuns.counts,
+      report: importRuns.report,
+    })
+    .from(importRuns)
+    .where(and(eq(importRuns.orgId, orgId), eq(importRuns.status, 'done')))
+    .orderBy(desc(importRuns.createdAt))
+    .limit(1);
+  return rows.length === 0 ? null : rows[0];
+}

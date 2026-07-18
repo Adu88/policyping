@@ -1,6 +1,9 @@
 // Seed helpers for integration suites (slices C/D/F). Fresh org per test =
 // isolation without truncation races.
 import { randomUUID } from 'node:crypto';
+import postgres from 'postgres';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import * as schema from '@/db/schema';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import {
@@ -18,7 +21,15 @@ import {
 
 const SETTINGS = { offsets: [7, 1], sendWindow: { startHour: 9, endHour: 20 } };
 
-export async function seedOrg(db: Db, over: { agentPhone?: string | null; name?: string } = {}): Promise<string> {
+export function testDb(): { db: Db; end: () => Promise<void> } {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) throw new Error('TEST_DATABASE_URL is not set (run `supabase start` first)');
+  const client = postgres(url, { max: 1, prepare: false });
+  return { db: drizzle(client, { schema }), end: () => client.end() };
+}
+
+export async function seedOrg(db: Db, over: { agentPhone?: string | null; name?: string } | string = {}): Promise<string> {
+  if (typeof over === 'string') over = { name: over };
   const [org] = await db
     .insert(organizations)
     .values({
