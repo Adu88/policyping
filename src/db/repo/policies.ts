@@ -277,3 +277,21 @@ await db.transaction(async (tx) => {
     .where(and(eq(reminders.orgId, orgId), eq(reminders.policyId, policyId), eq(reminders.status, 'pending')));
 });
 }
+
+export async function countExpiringTomorrowWithoutPhone(orgId: string, db: Db): Promise<number> {
+  const rows = await db.execute(sql`
+    select count(*)::int as n
+    from policies p
+    join clients c on c.id = p.client_id and c.org_id = p.org_id
+    left join lateral (
+      select cp.e164
+      from client_phones l
+      join contact_phones cp on cp.id = l.phone_id and cp.org_id = p.org_id
+      where l.client_id = c.id and cp.status = 'valid' and cp.opted_out = false
+      limit 1
+    ) ph on true
+    where p.org_id = ${orgId} and p.status = 'active'
+      and p.expiry_date = (current_date at time zone 'Europe/Bucharest')::date + 1
+      and ph.e164 is null`);
+  return (rows as unknown as { n: number }[])[0]?.n ?? 0;
+}

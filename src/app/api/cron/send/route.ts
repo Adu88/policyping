@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { getServiceDb } from '@/db/client';
 import { getSender } from '@/lib/messaging/types';
 import { runSendJob } from '@/lib/reminders/send-job';
+import { sendDigests } from '@/lib/digest';
 
 export const maxDuration = 300;
 
@@ -18,6 +19,12 @@ if (!authorized(req.headers.get('authorization'))) {
   return NextResponse.json({ error: 'neautorizat' }, { status: 401 });
 }
 const result = await runSendJob({ db: getServiceDb(), sender: getSender({ APP_ENV: process.env.APP_ENV ?? 'development' }) });
+
+try {
+  await sendDigests(getServiceDb(), getSender({ APP_ENV: process.env.APP_ENV ?? 'development' }), result);
+} catch (e) {
+  console.error('digest failed', e);
+}
 
 const hc = process.env.HEALTHCHECK_PING_URL;
 if (hc) {
