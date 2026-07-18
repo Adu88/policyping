@@ -138,3 +138,38 @@ for (const tok of tokens.slice(1)) {
 }
 return null;
 }
+
+/**
+ * Word-padded character trigrams, pg_trgm convention: each word is padded
+ * with two spaces in front and one behind, then all 3-grams are collected.
+ */
+function trigramsOf(normalized: string): Set<string> {
+const grams = new Set<string>();
+for (const word of normalized.split(' ')) {
+  if (word.length === 0) continue;
+  const padded = `  ${word} `;
+  for (let i = 0; i + 3 <= padded.length; i++) {
+    grams.add(padded.slice(i, i + 3));
+  }
+}
+return grams;
+}
+
+/**
+ * Trigram similarity 0..1 on normalized names (spec §5 fuzzy matching).
+ * Jaccard: |A ∩ B| / |A ∪ B|. Both-empty ⇒ 0 (never "match" two blanks).
+ */
+export function nameSimilarity(a: string, b: string): number {
+const ga = trigramsOf(normalizeText(a));
+const gb = trigramsOf(normalizeText(b));
+if (ga.size === 0 || gb.size === 0) return 0;
+let intersection = 0;
+for (const g of ga) {
+  if (gb.has(g)) intersection++;
+}
+const union = ga.size + gb.size - intersection;
+return union === 0 ? 0 : intersection / union;
+}
+
+/** Binding threshold (skeleton contract): similarity ≥ 0.5 ⇒ same-name candidate. */
+export const NAME_MATCH_THRESHOLD = 0.5;

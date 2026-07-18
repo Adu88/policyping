@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
 isCompanyName,
+NAME_MATCH_THRESHOLD,
+nameSimilarity,
 normalizePhone,
 normalizeText,
 salutationName,
@@ -198,5 +200,35 @@ it('returns null for a single-token name or when only initials follow the surnam
 
 it('returns null for companies (generic salutation applies)', () => {
   expect(salutationName('GIA AUTO RULATE SRL', true)).toBeNull();
+});
+});
+
+describe('nameSimilarity', () => {
+it('returns 1 for identical names', () => {
+  expect(nameSimilarity('POPESCU ION', 'POPESCU ION')).toBe(1);
+});
+
+it('returns 1 for diacritic/case variants (normalization is applied first)', () => {
+  expect(nameSimilarity('ŞTEFĂNESCU ANA', 'Stefanescu Ana')).toBe(1);
+  expect(nameSimilarity('ȚURCANU MĂDĂLIN', 'TURCANU MADALIN')).toBe(1);
+});
+
+it('scores an added given name above the match threshold', () => {
+  const s = nameSimilarity('POPESCU ION', 'POPESCU ION VASILE');
+  expect(s).toBeGreaterThan(NAME_MATCH_THRESHOLD);
+  expect(s).toBeLessThan(1);
+});
+
+it('scores unrelated names below the match threshold', () => {
+  expect(nameSimilarity('POPESCU ION', 'GEORGESCU MARIA')).toBeLessThan(NAME_MATCH_THRESHOLD);
+});
+
+it('returns 0 when either side normalizes to empty', () => {
+  expect(nameSimilarity('', 'POPESCU ION')).toBe(0);
+  expect(nameSimilarity('---', '')).toBe(0);
+});
+
+it('exports the binding threshold value', () => {
+  expect(NAME_MATCH_THRESHOLD).toBe(0.5);
 });
 });
