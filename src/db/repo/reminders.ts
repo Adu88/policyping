@@ -1,4 +1,4 @@
-import { and, eq, lte } from 'drizzle-orm';
+import { and, eq, lte, sql } from 'drizzle-orm';
 import type { Db } from '../client';
 import { reminders } from '../schema';
 
@@ -120,4 +120,67 @@ export async function updateReminderStatus(
     .where(and(eq(reminders.orgId, orgId), eq(reminders.id, reminderId)))
     .returning({ id: reminders.id });
   return rows.length;
+}
+
+
+export type ClaimedReminder = {
+reminderId: string; policyId: string; offsetDays: number; expiryIso: string;
+policyType: string; policyStatus: string; plate: string | null; vin: string | null;
+clientId: string; salutationName: string | null; isCompany: boolean; fullName: string;
+phone: string | null; phoneStatus: 'valid' | 'suspect' | 'missing'; optedOut: boolean;
+};
+
+export async function claimDueReminders(
+orgId: string, db: Db, todayIso: string, limit = 500,
+): Promise<ClaimedReminder[]> {
+const rows = await db.execute(sql`
+  with claimed as (
+    update reminders set status = 'claimed', claimed_at = now()
+    where id in (
+      select id from reminders
+      where org_id = ${orgId} and status = 'pending' and scheduled_for <= ${todayIso}
+      order by scheduled_for
+      limit ${limit}
+      for update skip locked
+    )
+    returning id, policy_id, offset_days, expiry_snapshot
+  )
+  select c.id as reminder_id, c.policy_id, c.offset_days, c.expiry_snapshot as expiry_iso,
+         p.type as policy_type, p.status as policy_status,
+         v.plate, v.vin,
+         cl.id as client_id, cl.salutation_name, cl.is_company, cl.full_name,
+         ph.e164 as phone, coalesce(ph.status, 'missing') as phone_status, coalesce(ph.opted_out, false) as opted_out
+  from claimed c
+  join policies p on p.id = c.policy_id
+  left join vehicles v on v.id = p.vehicle_id
+  join clients cl on cl.id = p.client_id
+  left join lateral (
+    select cp.e164, cp.status, cp.opted_out
+    from client_phones l join contact_phones cp on cp.id = l.phone_id
+    where l.client_id = cl.id
+    order by (cp.status = 'valid') desc
+    limit 1
+  ) ph on true
+`);
+return (rows as unknown as Record<string, unknown>[]).map(r => ({
+  reminderId: r.reminder_id as string, policyId: r.policy_id as string,
+  offsetDays: r.offset_days as number, expiryIso: r.expiry_iso as string,
+  policyType: r.policy_type as string, policyStatus: r.policy_status as string,
+  plate: (r.plate as string) ?? null, vin: (r.vin as string) ?? null,
+  clientId: r.client_id as string, salutationName: (r.salutation_name as string) ?? null,
+  isCompany: r.is_company as boolean, fullName: r.full_name as string,
+  phone: (r.phone as string) ?? null,
+  phoneStatus: (r.phone_status as 'valid' | 'suspect' | 'missing'),
+  optedOut: r.opted_out as boolean,
+}));
+}
+
+export async function recoverStaleClaims(orgId: string, db: Db, olderThanMinutes: number): Promise<number> {
+const rows = await db.execute(sql`
+  update reminders set status = 'pending', claimed_at = null
+  where org_id = ${orgId} and status = 'claimed'
+    and claimed_at < now() - make_interval(mins => ${olderThanMinutes})
+  returning id
+`);
+return (rows as unknown as unknown[]).length;
 }
