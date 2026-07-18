@@ -47,3 +47,14 @@ if (text.includes('{{') || text.includes('}}')) {
 }
 return { ok: true, text };
 }
+
+/**
+ * Default org templates (Romanian, deliberately ASCII so the stored body is
+ * already GSM-7; spec §9). Seeded into message_templates by the seed script
+ * and offered as the starting point in the settings wizard.
+ */
+export const DEFAULT_TEMPLATE_AUTO =
+'{{salut}} Sunt {{agent_nume}}, consultantul dvs. de asigurari. Polita {{tip_polita}} pentru {{nr_inmatriculare}} expira pe {{data_expirare}}. Reinnoire sau dezabonare: {{agent_telefon}}';
+
+export const DEFAULT_TEMPLATE_NON_AUTO =
+'{{salut}} Sunt {{agent_nume}}, consultantul dvs. de asigurari. Polita {{tip_polita}} expira pe {{data_expirare}}. Reinnoire sau dezabonare: {{agent_telefon}}';

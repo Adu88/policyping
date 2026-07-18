@@ -1,7 +1,9 @@
+import { smsSegments, transliterateForSms } from '@/lib/sms-encoding';
 import { describe, expect, it } from 'vitest';
-import { renderTemplate, TEMPLATE_VARS } from './render';
+import { DEFAULT_TEMPLATE_AUTO, DEFAULT_TEMPLATE_NON_AUTO, renderTemplate, TEMPLATE_VARS } from './render';
 
 const FULL_VARS: Record<string, string | null> = {
+salut: 'Buna ziua, Maria!',
 nume: 'Maria',
 tip_polita: 'RCA',
 nr_inmatriculare: 'AG15MVO',
@@ -99,4 +101,45 @@ it('leaves text without placeholders untouched', () => {
   const r = renderTemplate('Buna {{ {{nume}} !', { nume: 'Ion' });
   expect(r.ok).toBe(false);
   });
+});
+
+describe('default templates', () => {
+it('auto template renders with plate and stays within one GSM-7 segment', () => {
+  const r = renderTemplate(DEFAULT_TEMPLATE_AUTO, FULL_VARS);
+  expect(r.ok).toBe(true);
+  if (!r.ok) return;
+  expect(r.text).toBe(
+    'Buna ziua, Maria! Sunt Cristina, consultantul dvs. de asigurari. Polita RCA pentru AG15MVO expira pe 06.09.2026. Reinnoire sau dezabonare: 0722123456',
+  );
+  const seg = smsSegments(transliterateForSms(r.text));
+  expect(seg.encoding).toBe('gsm7');
+  expect(seg.segments).toBe(1);
+});
+
+it('non-auto template never references nr_inmatriculare and stays within one segment', () => {
+  const varsWithoutPlate: Record<string, string | null> = {
+    ...FULL_VARS,
+    nr_inmatriculare: null,
+    tip_polita: 'INCENDIU',
+  };
+  const r = renderTemplate(DEFAULT_TEMPLATE_NON_AUTO, varsWithoutPlate);
+  expect(r.ok).toBe(true);
+  if (!r.ok) return;
+  expect(r.text).toBe(
+    'Buna ziua, Maria! Sunt Cristina, consultantul dvs. de asigurari. Polita INCENDIU expira pe 06.09.2026. Reinnoire sau dezabonare: 0722123456',
+  );
+  const seg = smsSegments(transliterateForSms(r.text));
+  expect(seg.encoding).toBe('gsm7');
+  expect(seg.segments).toBe(1);
+});
+
+it('auto template refuses to render for a policy without a plate', () => {
+  const r = renderTemplate(DEFAULT_TEMPLATE_AUTO, {
+    ...FULL_VARS,
+    nr_inmatriculare: null,
+  });
+  expect(r.ok).toBe(false);
+  if (r.ok) return;
+  expect(r.missing).toEqual(['nr_inmatriculare']);
+});
 });
