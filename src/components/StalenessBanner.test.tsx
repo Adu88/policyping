@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, describe, it, expect } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
 import { StalenessBanner } from './StalenessBanner';
 
 describe('StalenessBanner', () => {
+  afterEach(cleanup); // no vitest globals — RTL auto-cleanup cannot self-register
   it('prompts for the first import when none exists', () => {
     render(<StalenessBanner staleness={{ days: null, level: 'none' }} />);
     const el = screen.getByRole('status');
