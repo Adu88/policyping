@@ -1,5 +1,8 @@
+import { sql } from 'drizzle-orm';
 import {
   boolean,
+  date,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
@@ -105,4 +108,132 @@ export const vehicles = pgTable('vehicles', {
     .references(() => organizations.id, { onDelete: 'cascade' }),
   vin: text('vin'),
   plate: text('plate'),
+});
+
+export const importRuns = pgTable(
+  'import_runs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    filename: text('filename').notNull(),
+    uploadedBy: uuid('uploaded_by'),
+    status: text('status', { enum: ['running', 'done', 'failed'] })
+      .notNull()
+      .default('running'),
+    counts: jsonb('counts'),
+    rejects: jsonb('rejects'),
+    report: jsonb('report'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('import_runs_org_running_uq')
+      .on(t.orgId)
+      .where(sql`${t.status} = 'running'`),
+  ],
+);
+
+export const policies = pgTable(
+  'policies',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    clientId: uuid('client_id')
+      .notNull()
+      .references(() => clients.id, { onDelete: 'restrict' }),
+    vehicleId: uuid('vehicle_id').references(() => vehicles.id, { onDelete: 'set null' }),
+    serie: text('serie').notNull(),
+    insurer: text('insurer').notNull(),
+    type: text('type').notNull(),
+    subtype: text('subtype'),
+    issueDate: date('issue_date', { mode: 'string' }).notNull(),
+    startDate: date('start_date', { mode: 'string' }).notNull(),
+    expiryDate: date('expiry_date', { mode: 'string' }).notNull(),
+    status: text('status', {
+      enum: ['active', 'renewed', 'expired', 'cancelled', 'sold', 'muted'],
+    })
+      .notNull()
+      .default('active'),
+    sourceImportId: uuid('source_import_id').references(() => importRuns.id, {
+      onDelete: 'set null',
+    }),
+  },
+  (t) => [uniqueIndex('policies_org_insurer_serie_uq').on(t.orgId, t.insurer, t.serie)],
+);
+
+export const reminders = pgTable('reminders', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orgId: uuid('org_id')
+    .notNull()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  policyId: uuid('policy_id')
+    .notNull()
+    .references(() => policies.id, { onDelete: 'cascade' }),
+  scheduledFor: date('scheduled_for', { mode: 'string' }).notNull(),
+  offsetDays: integer('offset_days').notNull(),
+  expirySnapshot: date('expiry_snapshot', { mode: 'string' }).notNull(),
+  status: text('status', {
+    enum: [
+      'pending',
+      'claimed',
+      'sent',
+      'delivered',
+      'failed',
+      'failed_expired',
+      'skipped',
+      'cancelled',
+    ],
+  })
+    .notNull()
+    .default('pending'),
+  skipReason: text('skip_reason'),
+  claimedAt: timestamp('claimed_at', { withTimezone: true, mode: 'date' }),
+  attempts: integer('attempts').notNull().default(0),
+  channelUsed: text('channel_used'),
+  providerMessageId: text('provider_message_id'),
+  error: text('error'),
+  sentAt: timestamp('sent_at', { withTimezone: true, mode: 'date' }),
+});
+
+export const messageEvents = pgTable(
+  'message_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    providerEventId: text('provider_event_id').notNull(),
+    providerMessageId: text('provider_message_id'),
+    statusRaw: text('status_raw').notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [uniqueIndex('message_events_provider_event_uq').on(t.provider, t.providerEventId)],
+);
+
+export const messageTemplates = pgTable(
+  'message_templates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    variant: text('variant', { enum: ['auto', 'non_auto'] }).notNull(),
+    body: text('body').notNull(),
+  },
+  (t) => [uniqueIndex('message_templates_org_variant_uq').on(t.orgId, t.variant)],
+);
+
+export const callbackTokens = pgTable('callback_tokens', {
+  orgId: uuid('org_id')
+    .primaryKey()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  token: text('token').notNull().unique(),
 });
