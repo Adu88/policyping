@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildXlsBuffer } from '../../../tests/helpers/build-xls';
+import { buildXls1904Buffer, buildXlsBuffer } from '../../../tests/helpers/build-xls';
 import { parse24BrokerXls, REQUIRED_HEADERS } from './parse24broker';
 
 const HEADERS: string[] = [
@@ -63,5 +63,160 @@ it('accepts reordered columns (mapping is by header name, not position)', () => 
   const reordered = [...HEADERS].reverse();
   const result = parse24BrokerXls(buildXlsBuffer([reordered]));
   expect(result.ok).toBe(true);
+});
+});
+
+// Serial anchors used below (1900 date system):
+//   45854 = 2025-07-16, 45489 = 2024-07-16, 44027 + 1462 = 45489 (1904 system)
+const VALID_ROW: unknown[] = [
+45854,                        // Data emiterii → 2025-07-16
+'RCA',                        // Tip polita
+'AUTO PF',                    // Subtip polita
+'RO/22/H22/DD/2129360',       // Serie
+'GRAWE ROMANIA - BUCURESTI',  // SAS/Suc
+'AG15MVO',                    // Nr.Inmatriculare
+'UU1HSDCC5PJ123456',          // Serie Sasiu
+'CRISTINA POPESCU',           // Agent
+'ILINESCU ION',               // Asigurat
+'0744 324853',                // Telefon
+null,                         // Telefon fix
+null,                         // Email
+'ILINESCU ION',               // Utilizator
+'01/08/2026-31/07/2027',      // Valabilitate
+];
+
+function rowWith(overrides: Partial<Record<number, unknown>>): unknown[] {
+const row = [...VALID_ROW];
+for (const [idx, value] of Object.entries(overrides)) {
+  row[Number(idx)] = value;
+}
+return row;
+}
+
+function expectOk(buf: ArrayBuffer) {
+const result = parse24BrokerXls(buf);
+if (!result.ok) throw new Error('expected ok:true parse result');
+return result;
+}
+
+describe('parse24BrokerXls — row extraction', () => {
+it('extracts a fully populated row with exact dates and rowIndex 2', () => {
+  const { rows, errors } = expectOk(buildXlsBuffer([HEADERS, VALID_ROW]));
+  expect(errors).toEqual([]);
+  expect(rows).toEqual([
+    {
+      issueDate: { y: 2025, m: 7, d: 16 },
+      type: 'RCA',
+      subtype: 'AUTO PF',
+      serie: 'RO/22/H22/DD/2129360',
+      insurer: 'GRAWE ROMANIA - BUCURESTI',
+      plate: 'AG15MVO',
+      vin: 'UU1HSDCC5PJ123456',
+      agentField: 'CRISTINA POPESCU',
+      insuredName: 'ILINESCU ION',
+      phoneRaw: '0744 324853',
+      start: { y: 2026, m: 8, d: 1 },
+      end: { y: 2027, m: 7, d: 31 },
+      rowIndex: 2,
+    },
+  ]);
+});
+
+it('maps empty Subtip/plate/VIN/Telefon to null (PRODUSE CONEXE shape)', () => {
+  const conexe = rowWith({ 1: 'PRODUSE CONEXE', 2: null, 5: null, 6: null, 9: null });
+  const { rows, errors } = expectOk(buildXlsBuffer([HEADERS, conexe]));
+  expect(errors).toEqual([]);
+  expect(rows[0].subtype).toBeNull();
+  expect(rows[0].plate).toBeNull();
+  expect(rows[0].vin).toBeNull();
+  expect(rows[0].phoneRaw).toBeNull();
+});
+
+it('restores the leading zero of a numeric Telefon cell', () => {
+  const numericPhone = rowWith({ 9: 744324853 });
+  const { rows } = expectOk(buildXlsBuffer([HEADERS, numericPhone]));
+  expect(rows[0].phoneRaw).toBe('0744324853');
+});
+
+it('passes a multi-value phone cell through raw (normalizePhone runs later)', () => {
+  const multi = rowWith({ 9: '0726 154346/074490359' });
+  const { rows } = expectOk(buildXlsBuffer([HEADERS, multi]));
+  expect(rows[0].phoneRaw).toBe('0726 154346/074490359');
+});
+
+it('skips fully empty rows without producing errors', () => {
+  const empty = new Array(14).fill(null);
+  const { rows, errors } = expectOk(buildXlsBuffer([HEADERS, empty, VALID_ROW]));
+  expect(errors).toEqual([]);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].rowIndex).toBe(3); // Excel row numbering is preserved
+});
+
+it('maps values correctly when columns are reordered', () => {
+  const reversedHeaders = [...HEADERS].reverse();
+  const reversedRow = [...VALID_ROW].reverse();
+  const { rows, errors } = expectOk(buildXlsBuffer([reversedHeaders, reversedRow]));
+  expect(errors).toEqual([]);
+  expect(rows[0].serie).toBe('RO/22/H22/DD/2129360');
+  expect(rows[0].issueDate).toEqual({ y: 2025, m: 7, d: 16 });
+});
+
+it('rebases 1904-date-system workbooks (+1462 days)', () => {
+  const row1904 = rowWith({ 0: 44027 }); // 44027 + 1462 = 45489 → 2024-07-16
+  const { rows } = expectOk(buildXls1904Buffer([HEADERS, row1904]));
+  expect(rows[0].issueDate).toEqual({ y: 2024, m: 7, d: 16 });
+});
+});
+
+describe('parse24BrokerXls — row rejects (Romanian reasons)', () => {
+it('rejects a text-cell issue date', () => {
+  const textDate = rowWith({ 0: '16/07/2025' });
+  const { rows, errors } = expectOk(buildXlsBuffer([HEADERS, textDate]));
+  expect(rows).toEqual([]);
+  expect(errors).toHaveLength(1);
+  expect(errors[0].rowIndex).toBe(2);
+  expect(errors[0].reason).toBe('Data emiterii lipsește sau nu este o dată validă');
+  expect(errors[0].raw['Asigurat']).toBe('ILINESCU ION');
+});
+
+it('rejects missing mandatory fields with field-specific reasons', () => {
+  const { errors } = expectOk(
+    buildXlsBuffer([
+      HEADERS,
+      rowWith({ 1: null }),
+      rowWith({ 3: '' }),
+      rowWith({ 4: null }),
+      rowWith({ 8: null }),
+    ]),
+  );
+  expect(errors.map((e) => e.reason)).toEqual([
+    'Tip polita lipsește',
+    'Serie lipsește',
+    'SAS/Suc (asigurător) lipsește',
+    'Asigurat lipsește',
+  ]);
+  expect(errors.map((e) => e.rowIndex)).toEqual([2, 3, 4, 5]);
+});
+
+it('rejects an unparseable Valabilitate with the raw value in the reason', () => {
+  const bad = rowWith({ 13: '2026-08-01 to 2027-07-31' });
+  const { errors } = expectOk(buildXlsBuffer([HEADERS, bad]));
+  expect(errors[0].reason).toBe('Valabilitate neparsabilă: „2026-08-01 to 2027-07-31”');
+});
+
+it('rejects start >= end', () => {
+  const inverted = rowWith({ 13: '01/08/2026-01/08/2026' });
+  const { errors } = expectOk(buildXlsBuffer([HEADERS, inverted]));
+  expect(errors[0].reason).toBe(
+    'Valabilitate invalidă: începutul nu este înaintea sfârșitului',
+  );
+});
+
+it('keeps parsing subsequent rows after a reject', () => {
+  const bad = rowWith({ 13: 'junk' });
+  const { rows, errors } = expectOk(buildXlsBuffer([HEADERS, bad, VALID_ROW]));
+  expect(errors).toHaveLength(1);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].rowIndex).toBe(3);
 });
 });
