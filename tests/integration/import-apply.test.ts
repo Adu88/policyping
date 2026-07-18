@@ -87,4 +87,16 @@ it('confirm-renewals, conflicts, suggestions and duplicates open worklist items'
   expect(kinds).toContain('suppression_suggestion');
   expect(items.every(i => i.status === 'open')).toBe(true);
 });
+
+  it('REGRESSION (review HIGH-1): re-applying the same plan does not reopen worklist items', async () => {
+    const a = mkRow({ serie: 'S-W1', type: 'INCENDIU', vin: null, plate: null, start: { y: 2025, m: 8, d: 1 }, end: { y: 2026, m: 7, d: 31 } });
+    const b = mkRow({ serie: 'S-W2', type: 'INCENDIU', vin: null, plate: null, start: { y: 2026, m: 8, d: 2 }, end: { y: 2027, m: 8, d: 1 }, rowIndex: 2 });
+    const snap0 = await loadExistingSnapshot(orgId, db);
+    const res1 = await applyImportPlan(orgId, db, planImport([a, b], snap0, T, 7), runId, OFFSETS, T);
+    expect(res1.worklistOpened).toBeGreaterThan(0);
+    // same upload next week: policies now exist (no-op), confirm-renewal suggestion recomputed identically
+    const snap1 = await loadExistingSnapshot(orgId, db);
+    const res2 = await applyImportPlan(orgId, db, planImport([a, b], snap1, T, 7), runId, OFFSETS, T);
+    expect(res2.worklistOpened).toBe(0);
+  });
 });

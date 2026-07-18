@@ -151,6 +151,7 @@ export async function seedReminder(
     claimedAt?: Date;
     sentAt?: Date;
     skipReason?: string;
+    attempts?: number;
   },
 ): Promise<string> {
   const [r] = await db
@@ -162,6 +163,7 @@ export async function seedReminder(
       offsetDays: over.offsetDays,
       expirySnapshot: over.expirySnapshot,
       status: over.status,
+      attempts: over.attempts ?? 0,
       claimedAt: over.claimedAt ?? null,
       sentAt: over.sentAt ?? null,
       skipReason: over.skipReason ?? null,

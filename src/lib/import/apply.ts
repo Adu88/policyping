@@ -143,8 +143,8 @@ return db.transaction(async (tx) => {
   for (const it of items) {
     // one open item per (kind, payload) — avoid re-opening on every weekly upload
     const dup = await tx.select({ id: worklistItems.id }).from(worklistItems)
-      .where(and(eq(worklistItems.orgId, orgId), eq(worklistItems.kind, it.kind),
-        sql`${worklistItems.payload}::text = ${JSON.stringify(it.payload)}`));
+      .where(and(eq(worklistItems.orgId, orgId), eq(worklistItems.kind, it.kind), eq(worklistItems.status, 'open'),
+        sql`${worklistItems.payload} = ${JSON.stringify(it.payload)}::jsonb`));
     if (dup.length > 0) continue;
     await tx.insert(worklistItems).values({ orgId, kind: it.kind, payload: it.payload, status: 'open' });
     res.worklistOpened++;
