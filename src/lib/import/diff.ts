@@ -171,4 +171,68 @@ for (const [, group] of byClientType) {
   }
 }
 }
-function suggestAndSanity(_r: RawPolicyRow[], _e: ExistingSnapshot, _p: ImportPlan, _t: CalDate, _m: number): void {} // Task C5
+function suggestAndSanity(
+rows: RawPolicyRow[], existing: ExistingSnapshot, plan: ImportPlan, today: CalDate, maxOffsetDays: number,
+): void {
+// Suppression suggestions: distinct clients per phone across batch ∪ DB.
+const clientsPerPhone = new Map<string, Set<string>>();
+for (const p of existing.phones) {
+  clientsPerPhone.set(p.e164, new Set(p.clientIds));
+}
+for (const r of rows) {
+  const phone = normalizePhone(r.phoneRaw);
+  if (!phone.e164) continue;
+  const set = clientsPerPhone.get(phone.e164) ?? new Set<string>();
+  set.add(normalizeText(r.insuredName));
+  clientsPerPhone.set(phone.e164, set);
+}
+const suppressed = new Set(existing.suppressedPhones);
+for (const [e164, who] of clientsPerPhone) {
+  if (suppressed.has(e164)) continue;
+  if (existing.agentPhone && e164 === existing.agentPhone) {
+    plan.suppressionSuggestions.push({ phone: e164, clientCount: who.size, reason: 'agent-phone' });
+  } else if (who.size > 2) {
+    plan.suppressionSuggestions.push({ phone: e164, clientCount: who.size, reason: 'frequency' });
+  }
+}
+
+// Sanity deltas vs last done import.
+const stats = existing.lastImportStats;
+if (stats) {
+  const n = rows.length;
+  const nullPhonePct = n === 0 ? 0 : (rows.filter(r => !normalizePhone(r.phoneRaw).e164).length / n) * 100;
+  const nullPlatePct = n === 0 ? 0 : (rows.filter(r => r.plate == null).length / n) * 100;
+  if (Math.abs(n - stats.rowCount) / stats.rowCount > 0.3) {
+    plan.sanity.reasons.push(`număr de rânduri anormal: ${n} față de ${stats.rowCount} la importul anterior`);
+  }
+  if (nullPhonePct - stats.nullPhonePct > 15) {
+    plan.sanity.reasons.push(`procent telefoane lipsă a crescut: ${nullPhonePct.toFixed(0)}% față de ${stats.nullPhonePct.toFixed(0)}%`);
+  }
+  if (nullPlatePct - stats.nullPlatePct > 20) {
+    plan.sanity.reasons.push(`procent numere de înmatriculare lipsă a crescut: ${nullPlatePct.toFixed(0)}% față de ${stats.nullPlatePct.toFixed(0)}%`);
+  }
+  plan.sanity.blocked = plan.sanity.reasons.length > 0;
+}
+
+// Coverage horizon.
+if (rows.length > 0) {
+  const minExpiry = rows.map(r => r.end).reduce((a, b) => (cmpCalDate(a, b) <= 0 ? a : b));
+  const horizonDays = diffDays(today, minExpiry);
+  if (horizonDays > maxOffsetDays) {
+    plan.coverageWarning = { uncoveredDays: horizonDays - maxOffsetDays };
+  }
+
+  // Possibly lapsed (spec §6 absence handling): active DB policy whose (insurer, serie)
+  // is missing from the batch although the batch's expiry window covers its expiry.
+  // FLAG ONLY — absence never auto-cancels anything.
+  const maxExpiry = rows.map(r => r.end).reduce((a, b) => (cmpCalDate(a, b) >= 0 ? a : b));
+  const inBatch = new Set(rows.map(r => key(r.insurer, r.serie)));
+  for (const p of existing.policies) {
+    if (p.status !== 'active') continue;
+    if (inBatch.has(key(p.insurer, p.serie))) continue;
+    if (cmpCalDate(p.expiry, minExpiry) >= 0 && cmpCalDate(p.expiry, maxExpiry) <= 0) {
+      plan.possiblyLapsed.push({ policyId: p.id, serie: p.serie, insurer: p.insurer });
+    }
+  }
+}
+}

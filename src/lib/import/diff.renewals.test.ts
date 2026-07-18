@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { planImport } from './diff';
-import { row, snap } from './diff.classify.test';
+import { row, snap } from './test-fixtures';
 
 const T = { y: 2026, m: 7, d: 20 };
 

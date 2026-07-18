@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { planImport } from './diff';
-import { row, snap } from './diff.classify.test';
+import { row, snap } from './test-fixtures';
 
 const phoneShared = { e164: '+40744111222', status: 'valid' as const, optedOut: false, clientIds: ['cl-1'] };
 const clPopescu = { id: 'cl-1', normalizedName: 'POPESCU ION', phones: ['+40744111222'] };

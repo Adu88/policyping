@@ -1,20 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { planImport } from './diff';
-import type { ExistingSnapshot } from './types';
-import type { RawPolicyRow } from '@/lib/xls/parse24broker';
+import { row, snap } from './test-fixtures';
 
 const T = { y: 2026, m: 7, d: 20 };
-export function row(over: Partial<RawPolicyRow>): RawPolicyRow {
-return {
-  issueDate: { y: 2026, m: 7, d: 1 }, type: 'RCA', subtype: 'x', serie: 'S-NEW',
-  insurer: 'GROUPAMA', plate: 'AG01AAA', vin: 'VIN000000000000001', agentField: 'AG',
-  insuredName: 'POPESCU ION', phoneRaw: '0744 111222',
-  start: { y: 2026, m: 8, d: 1 }, end: { y: 2027, m: 7, d: 31 }, rowIndex: 1, ...over,
-};
-}
-export function snap(over: Partial<ExistingSnapshot>): ExistingSnapshot {
-return { policies: [], clients: [], phones: [], suppressedPhones: [], agentPhone: null, lastImportStats: null, ...over };
-}
 const existingPolicy = {
 id: 'pol-1', serie: 'S-1', insurer: 'GROUPAMA', type: 'RCA', clientId: 'cl-1',
 vehicleId: 'veh-1', vin: 'VIN000000000000001', plate: 'AG01AAA',
