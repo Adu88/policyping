@@ -1,0 +1,125 @@
+import { and, eq } from 'drizzle-orm';
+import type { Db } from '../client';
+import { clientPhones, clients, contactPhones } from '../schema';
+
+export type PhoneStatus = 'valid' | 'suspect';
+
+export type ClientRow = {
+  id: string;
+  orgId: string;
+  fullName: string;
+  normalizedName: string;
+  salutationName: string | null;
+  isCompany: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type PhoneRow = {
+  id: string;
+  orgId: string;
+  e164: string;
+  status: PhoneStatus;
+  optedOut: boolean;
+  rawValue: string | null;
+};
+
+export async function createClient(
+  orgId: string,
+  db: Db,
+  input: {
+    fullName: string;
+    normalizedName: string;
+    salutationName: string | null;
+    isCompany: boolean;
+  },
+): Promise<ClientRow> {
+  const [row] = await db.insert(clients).values({ orgId, ...input }).returning();
+  return row;
+}
+
+export async function getClientById(
+  orgId: string,
+  db: Db,
+  clientId: string,
+): Promise<ClientRow | null> {
+  const [row] = await db
+    .select()
+    .from(clients)
+    .where(and(eq(clients.orgId, orgId), eq(clients.id, clientId)));
+  return row ?? null;
+}
+
+export async function listClients(orgId: string, db: Db): Promise<ClientRow[]> {
+  return db.select().from(clients).where(eq(clients.orgId, orgId));
+}
+
+// Insert-or-return-existing on (org_id, e164). Never mutates an existing row:
+// status transitions are import-pipeline decisions (slice C), not identity ones.
+export async function upsertPhone(
+  orgId: string,
+  db: Db,
+  input: { e164: string; status: PhoneStatus; rawValue: string | null },
+): Promise<PhoneRow> {
+  const inserted = await db
+    .insert(contactPhones)
+    .values({ orgId, ...input })
+    .onConflictDoNothing()
+    .returning();
+  if (inserted.length === 1) return inserted[0];
+  const [existing] = await db
+    .select()
+    .from(contactPhones)
+    .where(and(eq(contactPhones.orgId, orgId), eq(contactPhones.e164, input.e164)));
+  return existing;
+}
+
+export async function linkClientPhone(
+  orgId: string,
+  db: Db,
+  clientId: string,
+  phoneId: string,
+): Promise<void> {
+  const client = await getClientById(orgId, db, clientId);
+  const [phone] = await db
+    .select({ id: contactPhones.id })
+    .from(contactPhones)
+    .where(and(eq(contactPhones.orgId, orgId), eq(contactPhones.id, phoneId)));
+  if (client === null || phone === undefined) {
+    throw new Error(`linkClientPhone: client or phone not found in org ${orgId}`);
+  }
+  await db.insert(clientPhones).values({ clientId, phoneId }).onConflictDoNothing();
+}
+
+export async function listPhonesForClient(
+  orgId: string,
+  db: Db,
+  clientId: string,
+): Promise<PhoneRow[]> {
+  return db
+    .select({
+      id: contactPhones.id,
+      orgId: contactPhones.orgId,
+      e164: contactPhones.e164,
+      status: contactPhones.status,
+      optedOut: contactPhones.optedOut,
+      rawValue: contactPhones.rawValue,
+    })
+    .from(clientPhones)
+    .innerJoin(contactPhones, eq(clientPhones.phoneId, contactPhones.id))
+    .where(and(eq(clientPhones.clientId, clientId), eq(contactPhones.orgId, orgId)));
+}
+
+export async function setPhoneOptOut(
+  orgId: string,
+  db: Db,
+  phoneId: string,
+  optedOut: boolean,
+): Promise<number> {
+  const rows = await db
+    .update(contactPhones)
+    .set({ optedOut })
+    .where(and(eq(contactPhones.orgId, orgId), eq(contactPhones.id, phoneId)))
+    .returning({ id: contactPhones.id });
+  return rows.length;
+}
