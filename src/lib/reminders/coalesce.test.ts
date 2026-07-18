@@ -43,4 +43,15 @@ it('no plate but VIN → „șasiu" label with last 6 chars', () => {
   ]);
   expect(out[0].lines).toEqual([{ label: 'șasiu …K84639', expiry: E }]);
 });
+
+  it('primaryReminderId is the non-bundled member even when CONEXE sorts first (review HIGH-3)', () => {
+    const E = { y: 2026, m: 9, d: 6 };
+    const out = coalesceByPhone([
+      { reminderId: 'r-conexe', phone: '+40700000001', plate: 'AG15MVO', vinTail: null, policyType: 'PRODUSE CONEXE', vehicleKey: 'V1', expiry: E, isConexeBundled: false },
+      { reminderId: 'r-rca', phone: '+40700000001', plate: 'AG15MVO', vinTail: null, policyType: 'RCA', vehicleKey: 'V1', expiry: E, isConexeBundled: false },
+    ]);
+    expect(out[0].primaryReminderId).toBe('r-rca');
+    expect(out[0].reminderIds.sort()).toEqual(['r-conexe', 'r-rca']);
+    expect(out[0].lines).toHaveLength(1);
+  });
 });

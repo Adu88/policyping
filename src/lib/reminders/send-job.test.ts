@@ -80,6 +80,51 @@ it('opted-out phone skips with opted_out even when also suppressed (gate precede
   await runSendJob({ db, sender, now: NOW_IN_WINDOW });
   expect(remRepo.markSkipped).toHaveBeenCalledWith('org-1', db, ['r1'], 'opted_out');
 });
+
+  it('REGRESSION (review HIGH-2): one org failing does not starve the others', async () => {
+    const org2 = { ...org, id: 'org-2' };
+    vi.mocked(orgsRepo.listOrgs).mockResolvedValue([org, org2] as never);
+    vi.mocked(remRepo.claimDueReminders)
+      .mockRejectedValueOnce(new Error('db exploded for org-1'))
+      .mockResolvedValueOnce([claimRow({})] as never);
+    const sender = { send: vi.fn().mockResolvedValue({ ok: true, providerMessageId: 'mid-2', parts: 1 }) };
+    const res = await runSendJob({ db, sender, now: NOW_IN_WINDOW });
+    expect(res.orgs).toHaveLength(2);
+    expect(res.orgs[1].sent).toBe(1);
+    expect(sender.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('REGRESSION (review HIGH-3): CONEXE claimed first still renders the RCA policy type', async () => {
+    vi.mocked(remRepo.claimDueReminders).mockResolvedValue([
+      claimRow({ reminderId: 'r-cx', policyId: 'p-cx', policyType: 'PRODUSE CONEXE' }),
+      claimRow({ reminderId: 'r-rca', policyId: 'p-rca', policyType: 'RCA' }),
+    ] as never);
+    const sender = { send: vi.fn().mockResolvedValue({ ok: true, providerMessageId: 'mid-3', parts: 1 }) };
+    await runSendJob({ db, sender, now: NOW_IN_WINDOW });
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    const text = (sender.send.mock.calls[0] as unknown as [{ text: string }])[0].text;
+    expect(text).toContain('RCA');
+    expect(text).not.toContain('PRODUSE CONEXE');
+  });
+
+  it('REGRESSION (review MEDIUM-6): company clients get the generic greeting, never the legal name', async () => {
+    const orgWithSalut = {
+      ...org,
+      templates: {
+        auto: '{{salut}} Polita {{tip_polita}} pentru {{nr_inmatriculare}} expira pe {{data_expirare}}. {{agent_nume}} {{agent_telefon}}',
+        nonAuto: '{{salut}} Polita {{tip_polita}} expira pe {{data_expirare}}. {{agent_nume}} {{agent_telefon}}',
+      },
+    };
+    vi.mocked(orgsRepo.listOrgs).mockResolvedValue([orgWithSalut] as never);
+    vi.mocked(remRepo.claimDueReminders).mockResolvedValue([
+      claimRow({ isCompany: true, salutationName: null, fullName: 'GIA AUTO RULATE SRL' }),
+    ] as never);
+    const sender = { send: vi.fn().mockResolvedValue({ ok: true, providerMessageId: 'mid-4', parts: 1 }) };
+    await runSendJob({ db, sender, now: NOW_IN_WINDOW });
+    const text = (sender.send.mock.calls[0] as unknown as [{ text: string }])[0].text;
+    expect(text).toContain('Buna ziua!');
+    expect(text).not.toContain('GIA AUTO RULATE SRL');
+  });
 });
 
 describe('withinSendWindow', () => {
