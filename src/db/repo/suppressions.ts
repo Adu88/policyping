@@ -49,3 +49,12 @@ export async function isSuppressed(orgId: string, db: Db, e164: string): Promise
     .where(and(eq(suppressedPhones.orgId, orgId), eq(suppressedPhones.e164, e164)));
   return row !== undefined;
 }
+
+export async function addSuppressedPhoneIdempotent(
+orgId: string, db: Db, e164: string, label: string,
+source: 'manual' | 'suggested-accepted', addedBy: string | null,
+): Promise<void> {
+await db.insert(suppressedPhones)
+  .values({ orgId, e164, label, source, addedBy })
+  .onConflictDoNothing({ target: [suppressedPhones.orgId, suppressedPhones.e164] });
+}

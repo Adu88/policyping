@@ -2,7 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../client';
 import { addDays, toIsoDate, type CalDate } from '../../lib/dates';
 import { normalizeText } from '../../lib/normalize';
-import { policies, vehicles } from '../schema';
+import { policies, reminders, vehicles } from '../schema';
 
 export type PolicyStatus = 'active' | 'renewed' | 'expired' | 'cancelled' | 'sold' | 'muted';
 
@@ -266,4 +266,14 @@ export async function listPolicyFilterOptions(orgId: string, db: Db): Promise<Fi
     types: Array.from(typesResult as Iterable<{ type: string }>).map((r) => r.type),
     insurers: Array.from(insurersResult as Iterable<{ insurer: string }>).map((r) => r.insurer),
   };
+}
+
+export async function setPolicyStatus(
+orgId: string, db: Db, policyId: string, status: 'renewed' | 'cancelled' | 'sold' | 'muted',
+): Promise<void> {
+await db.transaction(async (tx) => {
+  await tx.update(policies).set({ status }).where(and(eq(policies.orgId, orgId), eq(policies.id, policyId)));
+  await tx.update(reminders).set({ status: 'cancelled' })
+    .where(and(eq(reminders.orgId, orgId), eq(reminders.policyId, policyId), eq(reminders.status, 'pending')));
+});
 }
