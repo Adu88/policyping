@@ -57,3 +57,27 @@ return civilFromDays(daysFromCivil(d) + days);
 export function diffDays(a: CalDate, b: CalDate): number {
 return daysFromCivil(b) - daysFromCivil(a);
 }
+
+const BUCHAREST_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+timeZone: 'Europe/Bucharest',
+year: 'numeric',
+month: '2-digit',
+day: '2-digit',
+});
+
+/**
+ * The calendar date currently in effect in Europe/Bucharest at instant `now`.
+ * This is the single sanctioned Date→CalDate bridge; all further date math
+ * must go through addDays/diffDays/cmpCalDate.
+ */
+export function todayInBucharest(now: Date = new Date()): CalDate {
+const parts = BUCHAREST_FORMATTER.formatToParts(now);
+const num = (type: 'year' | 'month' | 'day'): number => {
+  const part = parts.find((p) => p.type === type);
+  if (part === undefined) {
+    throw new Error(`Intl.DateTimeFormat returned no "${type}" part for Europe/Bucharest`);
+  }
+  return Number(part.value);
+};
+return { y: num('year'), m: num('month'), d: num('day') };
+}

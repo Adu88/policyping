@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, calDate, cmpCalDate, diffDays, toIsoDate } from './dates';
+import { addDays, calDate, cmpCalDate, diffDays, todayInBucharest, toIsoDate } from './dates';
 
 describe('calDate / toIsoDate', () => {
 it('builds a CalDate literal', () => {
@@ -62,5 +62,28 @@ it('is negative when b is before a', () => {
 
 it('counts exact calendar days across the DST week (27 Mar → 3 Apr 2026)', () => {
   expect(diffDays(calDate(2026, 3, 27), calDate(2026, 4, 3))).toBe(7);
+});
+});
+
+describe('todayInBucharest', () => {
+it('returns the Bucharest calendar date for a winter (EET, UTC+2) instant', () => {
+  expect(todayInBucharest(new Date('2026-01-15T10:00:00Z'))).toEqual({ y: 2026, m: 1, d: 15 });
+});
+
+it('rolls to the next local day while UTC is still the previous day (EET, UTC+2)', () => {
+  // 22:30Z on 28 Mar = 00:30 on 29 Mar in Bucharest
+  expect(todayInBucharest(new Date('2026-03-28T22:30:00Z'))).toEqual({ y: 2026, m: 3, d: 29 });
+});
+
+it('handles the spring-forward day (29 Mar 2026, EET → EEST, UTC+3 after 01:00Z)', () => {
+  // 21:30Z on 29 Mar = 00:30 on 30 Mar in Bucharest (offset is +3 now)
+  expect(todayInBucharest(new Date('2026-03-29T21:30:00Z'))).toEqual({ y: 2026, m: 3, d: 30 });
+});
+
+it('handles the fall-back day (25 Oct 2026, EEST → EET at 01:00Z)', () => {
+  // Still EEST (+3) before the switch: 21:30Z on 24 Oct = 00:30 on 25 Oct
+  expect(todayInBucharest(new Date('2026-10-24T21:30:00Z'))).toEqual({ y: 2026, m: 10, d: 25 });
+  // After the switch (+2): 22:30Z on 25 Oct = 00:30 on 26 Oct
+  expect(todayInBucharest(new Date('2026-10-25T22:30:00Z'))).toEqual({ y: 2026, m: 10, d: 26 });
 });
 });
