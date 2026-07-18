@@ -80,3 +80,61 @@ if (RO_MOBILE_RE.test(digits)) {
 }
 return { e164: null, status: 'suspect', raw: rawStr };
 }
+
+/**
+ * Legal-form markers (spec §5). Stored WITHOUT trailing dot; token comparison
+ * strips edge punctuation, so "S.R.L." → "S.R.L" matches.
+ */
+const COMPANY_EDGE_TOKENS: ReadonlySet<string> = new Set([
+'SRL', 'S.R.L', 'SA', 'S.A', 'PFA', 'II', 'I.I', 'SNC', 'SCS',
+]);
+
+function stripEdgePunctuation(t: string): string {
+return t.replace(/^[.,;:()"'-]+|[.,;:()"'-]+$/g, '');
+}
+
+/**
+ * Company detection (spec §5): whitespace-bounded EDGE tokens only — the
+ * first or last token of the name must equal a legal-form marker. Inner
+ * tokens and substrings never match (naive regex false-positives on names).
+ */
+export function isCompanyName(name: string): boolean {
+const tokens = name
+  .trim()
+  .toUpperCase()
+  .split(/\s+/)
+  .filter((t) => t.length > 0);
+if (tokens.length === 0) return false;
+const first = stripEdgePunctuation(tokens[0]);
+const last = stripEdgePunctuation(tokens[tokens.length - 1]);
+return COMPANY_EDGE_TOKENS.has(first) || COMPANY_EDGE_TOKENS.has(last);
+}
+
+function titleCaseToken(t: string): string {
+return t
+  .split('-')
+  .map((p) => (p.length === 0 ? p : p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()))
+  .join('-');
+}
+
+/**
+ * Given-name heuristic (spec §9 salutation): 24Broker names are
+ * SURNAME-FIRST ALL-CAPS. Drop the first token (surname); return the first
+ * following token with ≥2 letters (skipping initials like "I."), title-cased.
+ * null ⇒ caller uses the generic salutation ("Bună ziua").
+ */
+export function salutationName(fullName: string, isCompany: boolean): string | null {
+if (isCompany) return null;
+const tokens = fullName
+  .trim()
+  .split(/\s+/)
+  .filter((t) => t.length > 0);
+if (tokens.length < 2) return null;
+for (const tok of tokens.slice(1)) {
+  const stripped = stripEdgePunctuation(tok);
+  if (stripped.replace(/-/g, '').length >= 2) {
+    return titleCaseToken(stripped);
+  }
+}
+return null;
+}

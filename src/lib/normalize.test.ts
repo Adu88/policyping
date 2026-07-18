@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { normalizePhone, normalizeText, splitPhoneCandidates } from './normalize';
+import {
+isCompanyName,
+normalizePhone,
+normalizeText,
+salutationName,
+splitPhoneCandidates,
+} from './normalize';
 
 describe('normalizeText', () => {
 it('uppercases and strips comma-below diacritics (U+0218/U+0219, U+021A/U+021B)', () => {
@@ -127,5 +133,70 @@ it('marks already-prefixed and landline numbers as suspect (strict ^07 pattern)'
 
 it('marks separator-only multi-value cells as suspect', () => {
   expect(normalizePhone('/')).toEqual({ e164: null, status: 'suspect', raw: '/' });
+});
+});
+
+describe('isCompanyName', () => {
+it('detects trailing SRL', () => {
+  expect(isCompanyName('GIA AUTO RULATE SRL')).toBe(true);
+});
+
+it('detects dotted forms at either edge', () => {
+  expect(isCompanyName('S.C. MEGA TRANS S.R.L.')).toBe(true); // last token S.R.L.
+  expect(isCompanyName('I.I. POPESCU MARIA')).toBe(true);     // first token I.I.
+});
+
+it('detects SA, PFA, SNC, SCS at the edge', () => {
+  expect(isCompanyName('TRANSPORTURI AUTO SA')).toBe(true);
+  expect(isCompanyName('AGRO TOTAL PFA')).toBe(true);
+  expect(isCompanyName('FRATII POP SNC')).toBe(true);
+  expect(isCompanyName('COMARNIC TRANS SCS')).toBe(true);
+});
+
+it('detects the II (intreprindere individuala) suffix', () => {
+  expect(isCompanyName('POPESCU ION II')).toBe(true);
+});
+
+it('does NOT match marker substrings inside a longer token', () => {
+  expect(isCompanyName('POPESCU SAVA')).toBe(false);   // SAVA ≠ SA
+  expect(isCompanyName('VASII CORNEL')).toBe(false);   // VASII ≠ II
+  expect(isCompanyName('MOISA IOAN')).toBe(false);     // MOISA ≠ SA
+});
+
+it('does NOT match a marker-shaped token in the middle of the name', () => {
+  expect(isCompanyName('POPESCU SA MARIA')).toBe(false); // edge tokens only
+});
+
+it('returns false for empty input', () => {
+  expect(isCompanyName('')).toBe(false);
+  expect(isCompanyName('   ')).toBe(false);
+});
+});
+
+describe('salutationName', () => {
+it('drops the surname (first token) and title-cases the given name', () => {
+  expect(salutationName('BOCIU IOANA', false)).toBe('Ioana');
+  expect(salutationName('ILINESCU ION', false)).toBe('Ion');
+});
+
+it('title-cases hyphenated given names per part', () => {
+  expect(salutationName('POP ANA-MARIA', false)).toBe('Ana-Maria');
+});
+
+it('skips initials and uses the first real given-name token', () => {
+  expect(salutationName('POPESCU I. ION', false)).toBe('Ion');
+});
+
+it('preserves diacritics in the salutation (transliteration happens at SMS render time)', () => {
+  expect(salutationName('MĂRGINEANU ȘTEFAN', false)).toBe('Ștefan');
+});
+
+it('returns null for a single-token name or when only initials follow the surname', () => {
+  expect(salutationName('POPESCU', false)).toBeNull();
+  expect(salutationName('POPESCU I.', false)).toBeNull();
+});
+
+it('returns null for companies (generic salutation applies)', () => {
+  expect(salutationName('GIA AUTO RULATE SRL', true)).toBeNull();
 });
 });
