@@ -85,3 +85,8 @@ export async function getLatestDoneImport(orgId: string, db: Db): Promise<Latest
     .limit(1);
   return rows.length === 0 ? null : rows[0];
 }
+
+export async function getImportRun(orgId: string, db: Db, id: string): Promise<ImportRunRow | null> {
+  const [r] = await db.select().from(importRuns).where(and(eq(importRuns.orgId, orgId), eq(importRuns.id, id)));
+  return r ?? null;
+}
