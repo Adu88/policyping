@@ -1,6 +1,6 @@
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import type { Db } from '../client';
-import { clientPhones, clients, contactPhones } from '../schema';
+import { clientPhones, clients, contactPhones, policies, reminders, vehicles } from '../schema';
 
 export type PhoneStatus = 'valid' | 'suspect';
 
@@ -136,4 +136,40 @@ export async function setPhoneStatus(
     .where(and(eq(contactPhones.orgId, orgId), eq(contactPhones.e164, e164)))
     .returning({ id: contactPhones.id });
   return rows.length;
+}
+
+export type ClientDetail = {
+id: string; fullName: string; isCompany: boolean;
+phones: { id: string; e164: string; status: string; optedOut: boolean }[];
+policies: { id: string; serie: string; insurer: string; type: string; plate: string | null; expiryIso: string; status: string }[];
+messages: { sentAt: Date | null; status: string; label: string }[];
+};
+
+export async function getClientDetail(orgId: string, db: Db, clientId: string): Promise<ClientDetail | null> {
+const [c] = await db.select().from(clients).where(and(eq(clients.orgId, orgId), eq(clients.id, clientId)));
+if (!c) return null;
+const phones = await db
+  .select({ id: contactPhones.id, e164: contactPhones.e164, status: contactPhones.status, optedOut: contactPhones.optedOut })
+  .from(clientPhones)
+  .innerJoin(contactPhones, eq(clientPhones.phoneId, contactPhones.id))
+  .where(and(eq(clientPhones.clientId, clientId), eq(contactPhones.orgId, orgId)));
+const pols = await db
+  .select({ id: policies.id, serie: policies.serie, insurer: policies.insurer, type: policies.type,
+    plate: vehicles.plate, expiryDate: policies.expiryDate, status: policies.status })
+  .from(policies)
+  .leftJoin(vehicles, eq(policies.vehicleId, vehicles.id))
+  .where(and(eq(policies.orgId, orgId), eq(policies.clientId, clientId)));
+const msgs = await db
+  .select({ sentAt: reminders.sentAt, status: reminders.status, serie: policies.serie })
+  .from(reminders)
+  .innerJoin(policies, eq(reminders.policyId, policies.id))
+  .where(and(eq(reminders.orgId, orgId), eq(policies.clientId, clientId)))
+  .orderBy(desc(reminders.sentAt));
+return {
+  id: c.id, fullName: c.fullName, isCompany: c.isCompany,
+  phones,
+  policies: pols.map(p => ({ id: p.id, serie: p.serie, insurer: p.insurer, type: p.type, plate: p.plate ?? null, expiryIso: p.expiryDate, status: p.status })),
+  messages: msgs.map(m => ({ sentAt: m.sentAt, status: m.status, label: m.serie })),
+}
+;
 }
