@@ -1,7 +1,7 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm';
 import type { Db } from '../client';
 import { allowedCurrentStatusesFor, type DlrMappedStatus } from '../../lib/messaging/dlr';
-import { callbackTokens, messageEvents, messageTemplates, reminders } from '../schema';
+import { callbackTokens, clients, messageEvents, messageTemplates, policies, reminders } from '../schema';
 
 export type MessageEventRow = {
   id: string;
@@ -147,4 +147,35 @@ const rows = await db
   )
   .returning({ id: reminders.id });
 return rows.length;
+}
+
+const TERMINAL = ['sent', 'delivered', 'failed', 'failed_expired', 'skipped'] as const;
+
+export type MessageLogRow = {
+reminderId: string; sentAt: Date | null; status: string; clientName: string;
+phone: string | null; serie: string; providerMessageId: string | null;
+error: string | null; skipReason: string | null;
+};
+
+export async function listMessageLog(
+orgId: string, db: Db, filter: { status?: string; from?: string; to?: string }, limit = 200,
+): Promise<MessageLogRow[]> {
+const requested = TERMINAL.find((t) => t === filter.status);
+const conds = [eq(reminders.orgId, orgId),
+  requested ? eq(reminders.status, requested) : inArray(reminders.status, TERMINAL)];
+if (filter.from) conds.push(gte(reminders.scheduledFor, filter.from));
+if (filter.to) conds.push(lte(reminders.scheduledFor, filter.to));
+const rows = await db
+  .select({
+    reminderId: reminders.id, sentAt: reminders.sentAt, status: reminders.status,
+    clientName: clients.fullName, serie: policies.serie,
+    providerMessageId: reminders.providerMessageId, error: reminders.error, skipReason: reminders.skipReason,
+  })
+  .from(reminders)
+  .innerJoin(policies, eq(reminders.policyId, policies.id))
+  .innerJoin(clients, eq(policies.clientId, clients.id))
+  .where(and(...conds))
+  .orderBy(desc(reminders.sentAt), desc(reminders.scheduledFor))
+  .limit(limit);
+return rows.map(r => ({ ...r, phone: null }));
 }
