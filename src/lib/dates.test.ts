@@ -6,6 +6,7 @@ cmpCalDate,
 diffDays,
 excelSerialToCalDate,
 expiryWithinBounds,
+parseValabilitate,
 todayInBucharest,
 toIsoDate,
 } from './dates';
@@ -144,5 +145,55 @@ it('accepts exactly today + 730 and rejects one day later', () => {
 
 it('accepts today itself', () => {
   expect(expiryWithinBounds(today, today)).toBe(true);
+});
+});
+
+describe('parseValabilitate', () => {
+it('parses the canonical 24Broker form', () => {
+  expect(parseValabilitate('01/08/2026-31/07/2027')).toEqual({
+    start: { y: 2026, m: 8, d: 1 },
+    end: { y: 2027, m: 7, d: 31 },
+  });
+});
+
+it('tolerates spaces around the dash', () => {
+  expect(parseValabilitate('01/08/2026 - 31/07/2027')).toEqual({
+    start: { y: 2026, m: 8, d: 1 },
+    end: { y: 2027, m: 7, d: 31 },
+  });
+});
+
+it('tolerates leading/trailing whitespace', () => {
+  expect(parseValabilitate('  16/07/2026-15/07/2027 ')).toEqual({
+    start: { y: 2026, m: 7, d: 16 },
+    end: { y: 2027, m: 7, d: 15 },
+  });
+});
+
+it('accepts 29 February in a leap year', () => {
+  expect(parseValabilitate('29/02/2028-28/02/2029')).toEqual({
+    start: { y: 2028, m: 2, d: 29 },
+    end: { y: 2029, m: 2, d: 28 },
+  });
+});
+
+it('rejects a non-existent calendar day', () => {
+  expect(parseValabilitate('31/02/2026-01/03/2026')).toBeNull();
+  expect(parseValabilitate('29/02/2026-01/03/2026')).toBeNull(); // 2026 is not leap
+});
+
+it('rejects zero day or month', () => {
+  expect(parseValabilitate('00/08/2026-31/07/2027')).toBeNull();
+  expect(parseValabilitate('01/00/2026-31/07/2027')).toBeNull();
+});
+
+it('rejects ISO-formatted and single-date inputs', () => {
+  expect(parseValabilitate('2026-08-01-2027-07-31')).toBeNull();
+  expect(parseValabilitate('01/08/2026')).toBeNull();
+});
+
+it('rejects empty string and junk', () => {
+  expect(parseValabilitate('')).toBeNull();
+  expect(parseValabilitate('-')).toBeNull();
 });
 });

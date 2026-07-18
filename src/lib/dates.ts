@@ -110,3 +110,39 @@ export function expiryWithinBounds(expiry: CalDate, today: CalDate): boolean {
 const delta = diffDays(today, expiry); // expiry − today
 return delta >= -365 && delta <= 730;
 }
+
+const VALABILITATE_RE = /^(\d{2})\/(\d{2})\/(\d{4})\s*-\s*(\d{2})\/(\d{2})\/(\d{4})$/;
+
+function isLeapYear(y: number): boolean {
+return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+}
+
+function daysInMonth(y: number, m: number): number {
+if (m === 2) return isLeapYear(y) ? 29 : 28;
+return m === 4 || m === 6 || m === 9 || m === 11 ? 30 : 31;
+}
+
+function isRealCalDate(d: CalDate): boolean {
+return (
+  d.y >= 1900 &&
+  d.y <= 2200 &&
+  d.m >= 1 &&
+  d.m <= 12 &&
+  d.d >= 1 &&
+  d.d <= daysInMonth(d.y, d.m)
+);
+}
+
+/**
+ * Parse a 24Broker `Valabilitate` cell: `DD/MM/YYYY-DD/MM/YYYY` (spec §2, §7.3).
+ * Returns null on any format deviation or non-existent calendar date.
+ * Ordering (start < end) is validated by the row parser, not here.
+ */
+export function parseValabilitate(v: string): { start: CalDate; end: CalDate } | null {
+const m = VALABILITATE_RE.exec(v.trim());
+if (m === null) return null;
+const start: CalDate = { y: Number(m[3]), m: Number(m[2]), d: Number(m[1]) };
+const end: CalDate = { y: Number(m[6]), m: Number(m[5]), d: Number(m[4]) };
+if (!isRealCalDate(start) || !isRealCalDate(end)) return null;
+return { start, end };
+}
