@@ -29,6 +29,13 @@
       "when": 1784368815990,
       "tag": "0003_worklist_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1784369466597,
+      "tag": "0004_client_phones_policy_bothsides",
+      "breakpoints": true
     }
   ]
 }

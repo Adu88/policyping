@@ -15,6 +15,7 @@ export async function truncateAll(): Promise<void> {
   await sqlClient`
     truncate table
       public.client_phones,
+      public.worklist_items,
       public.message_events,
       public.reminders,
       public.policies,

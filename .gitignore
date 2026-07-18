@@ -43,3 +43,7 @@ next-env.d.ts
 # local env files (examples are committed)
 .env
 .env.test
+
+# committed templates (demo keys only, not secrets)
+!.env.example
+!.env.test.example

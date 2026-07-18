@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
+import { eq } from 'drizzle-orm';
 import { callbackTokens, messageTemplates, organizations, profiles } from '../src/db/schema';
 
 // Keep in sync with DEFAULT_TEMPLATE_AUTO / DEFAULT_TEMPLATE_NON_AUTO in
@@ -16,10 +17,21 @@ async function main() {
   const sql = postgres(url, { max: 1, prepare: false });
   const db = drizzle(sql);
 
+  const orgName = process.env.SEED_ORG_NAME ?? 'Agenția Cristina';
+  const existing = await db
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(eq(organizations.name, orgName));
+  if (existing.length > 0) {
+    console.log('org already seeded:', existing[0].id, '— nothing to do (idempotent)');
+    await sql.end();
+    process.exit(0);
+  }
+
   const [org] = await db
     .insert(organizations)
     .values({
-      name: process.env.SEED_ORG_NAME ?? 'Agenția Cristina',
+      name: orgName,
       agentDisplayName: process.env.SEED_AGENT_NAME ?? 'Cristina',
       agentPhone: process.env.SEED_AGENT_PHONE ?? null,
       settings: { offsets: [7, 1], sendWindow: { startHour: 9, endHour: 20 } },

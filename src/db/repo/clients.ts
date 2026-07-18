@@ -64,7 +64,7 @@ export async function upsertPhone(
   const inserted = await db
     .insert(contactPhones)
     .values({ orgId, ...input })
-    .onConflictDoNothing()
+    .onConflictDoNothing({ target: [contactPhones.orgId, contactPhones.e164] })
     .returning();
   if (inserted.length === 1) return inserted[0];
   const [existing] = await db
