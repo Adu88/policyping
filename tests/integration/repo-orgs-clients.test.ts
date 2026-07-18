@@ -8,7 +8,7 @@ import {
   setPhoneOptOut,
   upsertPhone,
 } from '@/db/repo/clients';
-import { createOrg, getOrg, listOrgIds, updateOrgSettings } from '@/db/repo/orgs';
+import { createOrg, getOrg, listOrgIds, updateOrgProfile, updateOrgSettings } from '@/db/repo/orgs';
 import { testDb, truncateAll } from '../helpers/db';
 
 const SETTINGS = { offsets: [7, 1], sendWindow: { startHour: 9, endHour: 20 } };
@@ -201,5 +201,17 @@ describe('clients repo', () => {
     expect(await setPhoneOptOut(orgB.id, testDb, phoneA.id, true)).toBe(0);
     const phones = await upsertPhone(orgA.id, testDb, { e164: '+40744324853', status: 'valid', rawValue: null });
     expect(phones.optedOut).toBe(false);
+  });
+
+  it('updateOrgProfile changes agent name and phone, org-scoped no-op across tenants', async () => {
+    const orgA = await makeOrg('A');
+    const orgB = await makeOrg('B');
+    expect(await updateOrgProfile(orgA.id, testDb, { agentDisplayName: 'Cristina', agentPhone: '+40744367716' })).toBe(1);
+    expect(await updateOrgProfile(orgB.id, testDb, { agentDisplayName: 'Hacker', agentPhone: '+40700000000' })).toBe(1);
+    const a = await getOrg(orgA.id, testDb);
+    expect(a?.agentDisplayName).toBe('Cristina');
+    expect(a?.agentPhone).toBe('+40744367716');
+    // cross-org attempt: updating org A with org B's id must not touch A
+    expect(await updateOrgProfile('00000000-0000-4000-8000-00000000dead', testDb, { agentDisplayName: 'X', agentPhone: null })).toBe(0);
   });
 });

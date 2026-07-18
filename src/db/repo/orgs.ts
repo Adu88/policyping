@@ -68,3 +68,16 @@ export async function getSuppressedSet(orgId: string, db: Db): Promise<Set<strin
 const rows = await db.select({ e164: suppressedPhones.e164 }).from(suppressedPhones).where(eq(suppressedPhones.orgId, orgId));
 return new Set(rows.map(r => r.e164));
 }
+
+export async function updateOrgProfile(
+  orgId: string,
+  db: Db,
+  profile: { agentDisplayName: string; agentPhone: string | null },
+): Promise<number> {
+  const rows = await db
+    .update(organizations)
+    .set({ agentDisplayName: profile.agentDisplayName, agentPhone: profile.agentPhone })
+    .where(eq(organizations.id, orgId))
+    .returning({ id: organizations.id });
+  return rows.length;
+}

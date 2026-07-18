@@ -2,7 +2,7 @@ import { getServiceDb } from '@/db/client';
 import { getSessionOrg, requireOrg } from '@/lib/auth/session';
 import { getOrg } from '@/db/repo/orgs';
 import { getTemplate } from '@/db/repo/messages';
-import { saveSettings } from './actions';
+import { saveProfile, saveSettings } from './actions';
 import { TemplateEditor } from './TemplateEditor';
 
 export default async function SettingsPage() {
@@ -15,6 +15,27 @@ const tplNonAuto = await getTemplate(session.orgId, db, 'non_auto');
 return (
   <main className="mx-auto max-w-2xl space-y-8 p-6">
     <h1 className="text-2xl font-semibold">Setări</h1>
+    <form
+      action={async (fd: FormData) => {
+        'use server';
+        await saveProfile(fd);
+      }}
+      className="space-y-4 rounded border p-4"
+    >
+      <h2 className="font-medium">Profil agent</h2>
+      <label className="block text-sm">
+        Nume afișat (apare în SMS: „Sunt …, consultantul dvs.")
+        <input name="agentDisplayName" defaultValue={org!.agentDisplayName} className="mt-1 w-full rounded border px-2 py-1" />
+      </label>
+      <label className="block text-sm">
+        Telefon de contact (apare în fiecare SMS pentru reînnoire/dezabonare)
+        <input name="agentPhone" defaultValue={org!.agentPhone ?? ''} placeholder="07xxxxxxxx" className="mt-1 w-full rounded border px-2 py-1" />
+      </label>
+      <p className="text-xs text-gray-500">
+        Notă: numărul agentului nu primește reamintiri automate — e sugerat automat pentru lista de excluderi la primul import.
+      </p>
+      <button className="rounded bg-black px-4 py-2 text-white">Salvează profilul</button>
+    </form>
     <form
       action={async (fd: FormData) => {
         'use server';
