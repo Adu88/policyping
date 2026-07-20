@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link, { useLinkStatus } from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   CalendarClock,
@@ -9,9 +9,21 @@ import {
   PhoneOff,
   MessageSquare,
   Settings,
+  Loader2,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+
+// Swaps the item's icon for a spinner while its route is loading, so a click
+// visibly "registers" during the server-render pause.
+function NavIcon({ icon: Icon }: { icon: LucideIcon }) {
+  const { pending } = useLinkStatus();
+  return pending ? (
+    <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />
+  ) : (
+    <Icon className="size-4 shrink-0" aria-hidden />
+  );
+}
 
 type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean };
 
@@ -55,7 +67,7 @@ export function SidebarNav({
                 : 'text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground',
             )}
           >
-            <Icon className="size-4 shrink-0" aria-hidden />
+            <NavIcon icon={Icon} />
             {label}
           </Link>
         );
