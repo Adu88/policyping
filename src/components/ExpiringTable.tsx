@@ -1,53 +1,92 @@
 import Link from 'next/link';
 import { formatRoDate } from '@/lib/format';
 import type { ExpiringPolicyRow } from '@/db/repo/policies';
+import { Card } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 
-function phoneCell(row: ExpiringPolicyRow): string {
-  const base =
-    row.phoneStatus === 'missing'
-      ? 'lipsește'
-      : row.phoneStatus === 'suspect'
-        ? `suspect: ${row.phoneE164 ?? ''}`
-        : (row.phoneE164 ?? '');
-  return row.optedOut ? `${base} (dezabonat)` : base;
+function PhoneCell({ row }: { row: ExpiringPolicyRow }) {
+  if (row.phoneStatus === 'missing') {
+    return (
+      <Badge variant="outline" className="text-muted-foreground">
+        lipsește
+      </Badge>
+    );
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <span className="tabular-nums">{row.phoneE164 ?? ''}</span>
+      {row.phoneStatus === 'suspect' && (
+        <Badge variant="outline" className="border-amber-300 text-amber-700">
+          suspect
+        </Badge>
+      )}
+      {row.optedOut && (
+        <Badge variant="outline" className="text-muted-foreground">
+          dezabonat
+        </Badge>
+      )}
+    </span>
+  );
 }
 
 export function ExpiringTable({ rows }: { rows: ExpiringPolicyRow[] }) {
   if (rows.length === 0) {
-    return <p className="py-8 text-center text-gray-500">Nicio poliță nu expiră în fereastra selectată.</p>;
+    return (
+      <Card className="text-muted-foreground flex items-center justify-center py-16 text-sm">
+        Nicio poliță nu expiră în fereastra selectată.
+      </Card>
+    );
   }
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <thead>
-          <tr className="border-b border-gray-300 text-gray-600">
-            <th className="py-2 pr-3">Client</th>
-            <th className="py-2 pr-3">Tip</th>
-            <th className="py-2 pr-3">Serie</th>
-            <th className="py-2 pr-3">Nr. înmatriculare</th>
-            <th className="py-2 pr-3">Expiră la</th>
-            <th className="py-2 pr-3">Telefon</th>
-            <th className="py-2">Memento</th>
-          </tr>
-        </thead>
-        <tbody>
+    <Card className="overflow-hidden py-0">
+      <Table>
+        <TableHeader>
+          <TableRow className="bg-muted/50 hover:bg-muted/50">
+            <TableHead>Client</TableHead>
+            <TableHead>Tip</TableHead>
+            <TableHead>Serie</TableHead>
+            <TableHead>Nr. înmatriculare</TableHead>
+            <TableHead>Expiră la</TableHead>
+            <TableHead>Telefon</TableHead>
+            <TableHead>Memento</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {rows.map((row) => (
-            <tr key={row.policyId} className="border-b border-gray-200">
-              <td className="py-2 pr-3">
-                <Link href={`/clients/${row.clientId}`} className="text-blue-700 hover:underline">
+            <TableRow key={row.policyId}>
+              <TableCell>
+                <Link
+                  href={`/clients/${row.clientId}`}
+                  className="text-primary font-medium hover:underline"
+                >
                   {row.clientName}
                 </Link>
-              </td>
-              <td className="py-2 pr-3">{row.type}{row.subtype ? ` / ${row.subtype}` : ''}</td>
-              <td className="py-2 pr-3">{row.serie}</td>
-              <td className="py-2 pr-3">{row.plate ?? '—'}</td>
-              <td className="py-2 pr-3">{formatRoDate(row.expiryDate)}</td>
-              <td className="py-2 pr-3">{phoneCell(row)}</td>
-              <td className="py-2">{row.nextReminderDate ? `programat ${formatRoDate(row.nextReminderDate)}` : '—'}</td>
-            </tr>
+              </TableCell>
+              <TableCell>
+                {row.type}
+                {row.subtype ? ` / ${row.subtype}` : ''}
+              </TableCell>
+              <TableCell className="tabular-nums">{row.serie}</TableCell>
+              <TableCell className="tabular-nums">{row.plate ?? '—'}</TableCell>
+              <TableCell className="tabular-nums">{formatRoDate(row.expiryDate)}</TableCell>
+              <TableCell>
+                <PhoneCell row={row} />
+              </TableCell>
+              <TableCell className="text-muted-foreground">
+                {row.nextReminderDate ? `programat ${formatRoDate(row.nextReminderDate)}` : '—'}
+              </TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </TableBody>
+      </Table>
+    </Card>
   );
 }

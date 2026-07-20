@@ -4,6 +4,18 @@ import { getPooledDb } from '@/db/client';
 import { listWorklistItems } from '@/db/repo/worklists';
 import { listFailedReminders } from '@/db/repo/reminders';   // status in (failed, failed_expired), org-first — add alongside existing fns
 import { acceptSuppression, dismissItem, confirmRenewal, markPhoneValid } from './actions';
+import { Card, CardHeader, CardTitle, CardAction } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 
 const KIND_TITLES: Record<string, string> = {
 suppression_suggestion: 'Sugestii de excludere',
@@ -22,57 +34,94 @@ const byKind = new Map<string, typeof items>();
 for (const i of items) (byKind.get(i.kind) ?? byKind.set(i.kind, []).get(i.kind)!).push(i);
 
 return (
-  <main className="mx-auto max-w-3xl space-y-8 p-6">
-    <h1 className="text-2xl font-semibold">De rezolvat</h1>
+  <div className="flex flex-col gap-5">
+    <div>
+      <h1 className="text-2xl font-semibold tracking-tight">De rezolvat</h1>
+    </div>
     {[...byKind.entries()].map(([kind, list]) => (
-      <section key={kind}>
-        <h2 className="mb-2 font-medium">{KIND_TITLES[kind] ?? kind} ({list.length})</h2>
-        <ul className="space-y-2">
-          {list.map(item => (
-            <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-sm">
-              <span>
-                {kind === 'suppression_suggestion' && `${String(item.payload.phone)} — apare la ${String(item.payload.clientCount)} clienți (${item.payload.reason === 'agent-phone' ? 'telefonul agentului' : 'frecvență'})`}
-                {kind === 'phone_conflict' && `${String(item.payload.phone)} — nume diferite: ${(item.payload.names as string[]).join(', ')}`}
-                {kind === 'renewal_confirm' && String(item.payload.reason)}
-                {kind === 'duplicate_suspect' && `rând ${String(item.payload.rowIndex)} pare dublura poliței ${String(item.payload.existingSerie)}`}
-                {kind === 'possibly_lapsed' && `polița ${String(item.payload.serie)} lipsește din export deși fereastra îi acoperea expirarea`}
-              </span>
-              <span className="flex gap-2">
-                {kind === 'suppression_suggestion' && (
-                  <form action={async (fd: FormData) => { 'use server'; await acceptSuppression(item.id, String(fd.get('label') ?? '')); }} className="flex gap-2">
-                    <input name="label" placeholder="etichetă (ex: Ion — sub-broker)" className="rounded border px-2 py-1 text-xs" />
-                    <button className="rounded bg-black px-3 py-1 text-xs text-white">Exclude</button>
-                  </form>
-                )}
-                {kind === 'renewal_confirm' && (
-                  <form action={async () => { 'use server'; await confirmRenewal(item.id); }}>
-                    <button className="rounded bg-black px-3 py-1 text-xs text-white">Confirmă reînnoirea</button>
-                  </form>
-                )}
-                {kind === 'phone_conflict' && (
-                  <form action={async () => { 'use server'; await markPhoneValid(item.id); }}>
-                    <button className="rounded bg-black px-3 py-1 text-xs text-white">Numărul e corect</button>
-                  </form>
-                )}
-                <form action={async () => { 'use server'; await dismissItem(item.id); }}>
-                  <button className="rounded border px-3 py-1 text-xs">Ignoră</button>
-                </form>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <Card key={kind} className="gap-0 overflow-hidden py-0">
+        <CardHeader className="border-b py-4">
+          <CardTitle>{KIND_TITLES[kind] ?? kind}</CardTitle>
+          <CardAction>
+            <Badge variant="secondary">{list.length}</Badge>
+          </CardAction>
+        </CardHeader>
+        <Table>
+          <TableBody>
+            {list.map(item => (
+              <TableRow key={item.id}>
+                <TableCell className="whitespace-normal align-middle">
+                  {kind === 'suppression_suggestion' && `${String(item.payload.phone)} — apare la ${String(item.payload.clientCount)} clienți (${item.payload.reason === 'agent-phone' ? 'telefonul agentului' : 'frecvență'})`}
+                  {kind === 'phone_conflict' && `${String(item.payload.phone)} — nume diferite: ${(item.payload.names as string[]).join(', ')}`}
+                  {kind === 'renewal_confirm' && String(item.payload.reason)}
+                  {kind === 'duplicate_suspect' && `rând ${String(item.payload.rowIndex)} pare dublura poliței ${String(item.payload.existingSerie)}`}
+                  {kind === 'possibly_lapsed' && `polița ${String(item.payload.serie)} lipsește din export deși fereastra îi acoperea expirarea`}
+                </TableCell>
+                <TableCell className="align-middle text-right">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {kind === 'suppression_suggestion' && (
+                      <form action={async (fd: FormData) => { 'use server'; await acceptSuppression(item.id, String(fd.get('label') ?? '')); }} className="flex flex-wrap items-center gap-2">
+                        <Input name="label" aria-label="Etichetă" placeholder="etichetă (ex: Ion — sub-broker)" className="h-7 w-48" />
+                        <Button type="submit" size="sm">Exclude</Button>
+                      </form>
+                    )}
+                    {kind === 'renewal_confirm' && (
+                      <form action={async () => { 'use server'; await confirmRenewal(item.id); }}>
+                        <Button type="submit" size="sm">Confirmă reînnoirea</Button>
+                      </form>
+                    )}
+                    {kind === 'phone_conflict' && (
+                      <form action={async () => { 'use server'; await markPhoneValid(item.id); }}>
+                        <Button type="submit" size="sm">Numărul e corect</Button>
+                      </form>
+                    )}
+                    <form action={async () => { 'use server'; await dismissItem(item.id); }}>
+                      <Button type="submit" variant="outline" size="sm">Ignoră</Button>
+                    </form>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Card>
     ))}
-    <section>
-      <h2 className="mb-2 font-medium">Trimiteri eșuate ({failed.length})</h2>
-      <ul className="space-y-1 text-sm">
-        {failed.map(f => (
-          <li key={f.reminderId} className="rounded border p-2">
-            {f.clientName} · {f.label} · expiră {f.expiryIso} — <span className="text-red-600">{f.error ?? f.status}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  </main>
+    <Card className="gap-0 overflow-hidden py-0">
+      <CardHeader className="border-b py-4">
+        <CardTitle>Trimiteri eșuate</CardTitle>
+        <CardAction>
+          <Badge variant="secondary">{failed.length}</Badge>
+        </CardAction>
+      </CardHeader>
+      {failed.length === 0 ? (
+        <div className="text-muted-foreground flex items-center justify-center py-16 text-sm">
+          Nicio trimitere eșuată.
+        </div>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow className="bg-muted/50 hover:bg-muted/50">
+              <TableHead>Client</TableHead>
+              <TableHead>Etichetă</TableHead>
+              <TableHead>Expiră</TableHead>
+              <TableHead>Status</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {failed.map(f => (
+              <TableRow key={f.reminderId}>
+                <TableCell className="font-medium">{f.clientName}</TableCell>
+                <TableCell className="text-muted-foreground">{f.label}</TableCell>
+                <TableCell className="tabular-nums">{f.expiryIso}</TableCell>
+                <TableCell className="whitespace-normal">
+                  <Badge variant="destructive">{f.error ?? f.status}</Badge>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </Card>
+  </div>
 );
 }

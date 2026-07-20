@@ -1,6 +1,8 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { LogOut } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser';
 
 export function SignOutButton() {
@@ -12,8 +14,9 @@ export function SignOutButton() {
     router.refresh();
   }
   return (
-    <button type="button" onClick={onClick} className="rounded border border-gray-300 px-3 py-1 text-sm">
+    <Button type="button" variant="outline" size="sm" onClick={onClick}>
+      <LogOut className="size-4" aria-hidden />
       Ieșire
-    </button>
+    </Button>
   );
 }

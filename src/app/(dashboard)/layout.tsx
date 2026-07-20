@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { requireOrg } from '@/lib/auth/session';
 import { getPooledDb } from '@/db/client';
@@ -6,15 +5,7 @@ import { getLatestDoneImport } from '@/db/repo/imports';
 import { stalenessFromLastImport } from '@/lib/staleness';
 import { StalenessBanner } from '@/components/StalenessBanner';
 import { SignOutButton } from '@/components/SignOutButton';
-
-const NAV_ITEMS = [
-  { href: '/', label: 'Expiră curând' },
-  { href: '/imports', label: 'Importuri' },
-  { href: '/worklists', label: 'Liste de lucru' },
-  { href: '/suppressions', label: 'Numere excluse' },
-  { href: '/messages', label: 'Mesaje' },
-  { href: '/settings', label: 'Setări' },
-] as const;
+import { SidebarNav } from '@/components/SidebarNav';
 
 export default async function DashboardLayout({ children }: { children: ReactNode }) {
   const ctx = await requireOrg();
@@ -22,25 +13,29 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   const latest = await getLatestDoneImport(ctx.orgId, db);
   const staleness = stalenessFromLastImport(latest ? latest.createdAt : null, new Date());
   return (
-    <div className="min-h-screen">
-      <header className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
-        <div className="flex items-center gap-6">
-          <span className="font-semibold">PolicyPing</span>
-          <nav className="flex gap-4 text-sm">
-            {NAV_ITEMS.map((item) => (
-              <Link key={item.href} href={item.href} className="text-gray-700 hover:text-black">
-                {item.label}
-              </Link>
-            ))}
-          </nav>
+    <div className="bg-muted/30 flex min-h-screen">
+      <aside className="bg-sidebar hidden w-60 shrink-0 flex-col border-r md:flex">
+        <div className="flex h-14 items-center gap-2 border-b px-5">
+          <span className="text-lg font-semibold tracking-tight">PolicyPing</span>
         </div>
-        <div className="flex items-center gap-3 text-sm text-gray-600">
-          <span>{ctx.orgName}</span>
-          <SignOutButton />
+        <div className="flex-1 overflow-y-auto p-3">
+          <SidebarNav />
         </div>
-      </header>
-      <StalenessBanner staleness={staleness} />
-      <main className="p-4">{children}</main>
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="bg-background/95 sticky top-0 z-20 flex h-14 items-center gap-4 border-b px-4 backdrop-blur md:px-6">
+          <span className="text-base font-semibold md:hidden">PolicyPing</span>
+          <div className="ml-auto flex items-center gap-3">
+            <span className="text-muted-foreground hidden text-sm sm:inline">{ctx.orgName}</span>
+            <SignOutButton />
+          </div>
+        </header>
+        <div className="bg-background border-b px-2 py-2 md:hidden">
+          <SidebarNav orientation="horizontal" />
+        </div>
+        <StalenessBanner staleness={staleness} />
+        <main className="flex-1 p-4 md:p-6">{children}</main>
+      </div>
     </div>
   );
 }

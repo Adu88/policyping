@@ -13,6 +13,7 @@ it('shows 1 segment for a short GSM-7 text after transliteration', () => {
 it('warns in red above 1 segment', () => {
   render(<SegmentCounter text={'x'.repeat(200)} />);
   const el = screen.getByText(/2 SMS/);
-  expect(el.className).toMatch(/text-red-600/);
+  // Warning now uses the semantic destructive (red) theme token.
+  expect(el.className).toMatch(/text-destructive/);
 });
 });
