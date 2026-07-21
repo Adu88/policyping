@@ -41,7 +41,7 @@ export default async function SettingsPage() {
           <CardContent className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="agentDisplayName">
-                Nume afișat (apare în SMS: „Sunt …, consultantul dvs.")
+                Nume afișat (apare în SMS: „Sunt …, consultantul dvs.&rdquo;)
               </Label>
               <Input
                 id="agentDisplayName"
