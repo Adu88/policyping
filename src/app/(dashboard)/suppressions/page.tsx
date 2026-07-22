@@ -6,7 +6,7 @@ import { addManualSuppression, removeSuppression } from './actions';
 import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
+import { SubmitButton } from '@/components/SubmitButton';
 import {
   Table,
   TableBody,
@@ -45,7 +45,7 @@ export default async function SuppressionsPage() {
               <Label htmlFor="label">Etichetă</Label>
               <Input id="label" name="label" placeholder="etichetă (ex: Ion — sub-broker)" />
             </div>
-            <Button type="submit">Adaugă</Button>
+            <SubmitButton>Adaugă</SubmitButton>
           </form>
         </CardContent>
       </Card>
@@ -74,9 +74,9 @@ export default async function SuppressionsPage() {
                       await removeSuppression(r.id);
                     }}
                   >
-                    <Button type="submit" variant="outline" size="sm">
+                    <SubmitButton variant="outline" size="sm">
                       elimină
-                    </Button>
+                    </SubmitButton>
                   </form>
                 </TableCell>
               </TableRow>

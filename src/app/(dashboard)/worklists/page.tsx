@@ -6,7 +6,7 @@ import { listFailedReminders } from '@/db/repo/reminders';   // status in (faile
 import { acceptSuppression, dismissItem, confirmRenewal, markPhoneValid } from './actions';
 import { Card, CardHeader, CardTitle, CardAction } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { SubmitButton } from '@/components/SubmitButton';
 import { Input } from '@/components/ui/input';
 import {
   Table,
@@ -62,21 +62,21 @@ return (
                     {kind === 'suppression_suggestion' && (
                       <form action={async (fd: FormData) => { 'use server'; await acceptSuppression(item.id, String(fd.get('label') ?? '')); }} className="flex flex-wrap items-center gap-2">
                         <Input name="label" aria-label="Etichetă" placeholder="etichetă (ex: Ion — sub-broker)" className="h-7 w-48" />
-                        <Button type="submit" size="sm">Exclude</Button>
+                        <SubmitButton size="sm">Exclude</SubmitButton>
                       </form>
                     )}
                     {kind === 'renewal_confirm' && (
                       <form action={async () => { 'use server'; await confirmRenewal(item.id); }}>
-                        <Button type="submit" size="sm">Confirmă reînnoirea</Button>
+                        <SubmitButton size="sm">Confirmă reînnoirea</SubmitButton>
                       </form>
                     )}
                     {kind === 'phone_conflict' && (
                       <form action={async () => { 'use server'; await markPhoneValid(item.id); }}>
-                        <Button type="submit" size="sm">Numărul e corect</Button>
+                        <SubmitButton size="sm">Numărul e corect</SubmitButton>
                       </form>
                     )}
                     <form action={async () => { 'use server'; await dismissItem(item.id); }}>
-                      <Button type="submit" variant="outline" size="sm">Ignoră</Button>
+                      <SubmitButton variant="outline" size="sm">Ignoră</SubmitButton>
                     </form>
                   </div>
                 </TableCell>

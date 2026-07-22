@@ -7,7 +7,7 @@ import { togglePhoneOptOut, applyPolicyAction } from './actions';
 import { cn } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { SubmitButton } from '@/components/SubmitButton';
 import {
   Table,
   TableBody,
@@ -65,14 +65,13 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
                   }}
                   className="ml-auto"
                 >
-                  <Button
-                    type="submit"
+                  <SubmitButton
                     variant="link"
                     size="sm"
                     className={cn('h-auto px-0', !p.optedOut && 'text-destructive')}
                   >
                     {p.optedOut ? 'reactivează mesajele' : 'dezabonează (STOP)'}
-                  </Button>
+                  </SubmitButton>
                 </form>
               </li>
             ))}
@@ -119,9 +118,9 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
                           }}
                           className="inline"
                         >
-                          <Button type="submit" variant="link" size="sm" className="h-auto px-0">
+                          <SubmitButton variant="link" size="sm" className="h-auto px-0">
                             {a === 'sold' ? 'mașină vândută' : a === 'cancelled' ? 'reziliată' : 'nu reaminti'}
-                          </Button>
+                          </SubmitButton>
                         </form>
                       ))}
                     </div>

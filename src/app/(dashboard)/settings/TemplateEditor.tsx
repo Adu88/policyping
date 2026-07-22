@@ -2,6 +2,7 @@
 import { useState, useTransition } from 'react';
 import { SegmentCounter } from '@/components/SegmentCounter';
 import { saveTemplates, sendTestSms } from './template-actions';
+import { Loader2 } from 'lucide-react';
 import {
   Card,
   CardContent,
@@ -17,7 +18,8 @@ export function TemplateEditor({ initialAuto, initialNonAuto }: { initialAuto: s
   const [auto, setAuto] = useState(initialAuto);
   const [nonAuto, setNonAuto] = useState(initialNonAuto);
   const [msg, setMsg] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  const [savePending, startSave] = useTransition();
+  const [testPending, startTest] = useTransition();
 
   return (
     <Card>
@@ -52,24 +54,26 @@ export function TemplateEditor({ initialAuto, initialNonAuto }: { initialAuto: s
         <div className="flex gap-2">
           <Button
             type="button"
-            disabled={pending}
-            onClick={() => start(async () => {
+            disabled={savePending}
+            onClick={() => startSave(async () => {
               const fd = new FormData(); fd.set('auto', auto); fd.set('nonAuto', nonAuto);
               const r = await saveTemplates(fd);
               setMsg(r.ok ? 'Salvat.' : r.errors!.join('; '));
             })}
           >
+            {savePending && <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />}
             Salvează șabloanele
           </Button>
           <Button
             type="button"
             variant="outline"
-            disabled={pending}
-            onClick={() => start(async () => {
+            disabled={testPending}
+            onClick={() => startTest(async () => {
               const r = await sendTestSms();
               setMsg(r.ok ? 'Mesaj de test trimis către telefonul agentului.' : r.error!);
             })}
           >
+            {testPending && <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />}
             Trimite SMS de test
           </Button>
         </div>

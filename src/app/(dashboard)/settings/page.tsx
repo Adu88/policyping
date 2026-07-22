@@ -11,7 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import { SubmitButton } from '@/components/SubmitButton';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
@@ -64,7 +64,7 @@ export default async function SettingsPage() {
               Notă: numărul agentului nu primește reamintiri automate — e sugerat automat pentru lista de excluderi la primul import.
             </p>
             <div>
-              <Button type="submit">Salvează profilul</Button>
+              <SubmitButton>Salvează profilul</SubmitButton>
             </div>
           </CardContent>
         </Card>
@@ -113,7 +113,7 @@ export default async function SettingsPage() {
               </div>
             </div>
             <div>
-              <Button type="submit">Salvează</Button>
+              <SubmitButton>Salvează</SubmitButton>
             </div>
           </CardContent>
         </Card>
