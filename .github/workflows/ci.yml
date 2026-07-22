@@ -15,8 +15,10 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      - uses: supabase/setup-cli@v1
-      - run: supabase start
+      # Use the CLI pinned in package-lock.json (installed by `npm ci`), not a
+      # separately-installed one. This guarantees the CLI reading config.toml is
+      # the same version that wrote it — avoids "invalid keys" config drift.
+      - run: npx supabase start
       - run: npm run db:migrate:test
       - run: npm test
         env:
