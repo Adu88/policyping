@@ -19,6 +19,18 @@ jobs:
       # separately-installed one. This guarantees the CLI reading config.toml is
       # the same version that wrote it — avoids "invalid keys" config drift.
       - run: npx supabase start
+      # The stack booted above exposes its URL + keys as API_URL/ANON_KEY/
+      # SERVICE_ROLE_KEY. Re-export them under the app's env names so route
+      # handlers and the client-factory tests can reach it. .env.test provides
+      # these locally; CI has none, so wire them here (quotes stripped for GITHUB_ENV).
+      - name: Wire local Supabase env for tests
+        run: |
+          npx supabase status -o env \
+            --override-name api.url=NEXT_PUBLIC_SUPABASE_URL \
+            --override-name auth.anon_key=NEXT_PUBLIC_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=SUPABASE_SERVICE_ROLE_KEY \
+            | grep -E '^(NEXT_PUBLIC_SUPABASE_URL|NEXT_PUBLIC_SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY)=' \
+            | tr -d '"' >> "$GITHUB_ENV"
       - run: npm run db:migrate:test
       - run: npm test
         env:
