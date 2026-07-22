@@ -7,6 +7,7 @@ import {
   type ExpiringFilter,
 } from '@/db/repo/policies';
 import { todayInBucharest } from '@/lib/dates';
+import { getSuppressedSet } from '@/db/repo/orgs';
 import { ExpiringFilters } from '@/components/ExpiringFilters';
 import { ExpiringTable } from '@/components/ExpiringTable';
 
@@ -35,9 +36,10 @@ export default async function ExpiringSoonPage({
     q: first(params.cauta) || undefined,
   };
   const today = todayInBucharest();
-  const [{ rows, total }, options] = await Promise.all([
+  const [{ rows, total }, options, suppressed] = await Promise.all([
     listExpiringPolicies(ctx.orgId, today, filter, db),
     listPolicyFilterOptions(ctx.orgId, db),
+    getSuppressedSet(ctx.orgId, db),
   ]);
   const current = Object.fromEntries(
     Object.entries(params).map(([k, v]) => [k, first(v) ?? '']),
@@ -56,7 +58,7 @@ export default async function ExpiringSoonPage({
           ? `Primele ${EXPIRING_PAGE_LIMIT} din ${total} polițe — rafinați filtrele.`
           : `${total} ${total === 1 ? 'poliță găsită' : 'polițe găsite'}`}
       </p>
-      <ExpiringTable rows={rows} />
+      <ExpiringTable rows={rows} suppressed={suppressed} />
     </div>
   );
 }

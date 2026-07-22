@@ -12,7 +12,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 
-function PhoneCell({ row }: { row: ExpiringPolicyRow }) {
+function PhoneCell({ row, excluded }: { row: ExpiringPolicyRow; excluded: boolean }) {
   if (row.phoneStatus === 'missing') {
     return (
       <Badge variant="outline" className="text-muted-foreground">
@@ -33,11 +33,22 @@ function PhoneCell({ row }: { row: ExpiringPolicyRow }) {
           dezabonat
         </Badge>
       )}
+      {excluded && (
+        <Badge variant="outline" className="text-muted-foreground">
+          exclus
+        </Badge>
+      )}
     </span>
   );
 }
 
-export function ExpiringTable({ rows }: { rows: ExpiringPolicyRow[] }) {
+export function ExpiringTable({
+  rows,
+  suppressed = new Set<string>(),
+}: {
+  rows: ExpiringPolicyRow[];
+  suppressed?: ReadonlySet<string>;
+}) {
   if (rows.length === 0) {
     return (
       <Card className="text-muted-foreground flex items-center justify-center py-16 text-sm">
@@ -60,31 +71,38 @@ export function ExpiringTable({ rows }: { rows: ExpiringPolicyRow[] }) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((row) => (
-            <TableRow key={row.policyId}>
-              <TableCell>
-                <Link
-                  href={`/clients/${row.clientId}`}
-                  className="text-primary font-medium hover:underline"
-                >
-                  {row.clientName}
-                </Link>
-              </TableCell>
-              <TableCell>
-                {row.type}
-                {row.subtype ? ` / ${row.subtype}` : ''}
-              </TableCell>
-              <TableCell className="tabular-nums">{row.serie}</TableCell>
-              <TableCell className="tabular-nums">{row.plate ?? '—'}</TableCell>
-              <TableCell className="tabular-nums">{formatRoDate(row.expiryDate)}</TableCell>
-              <TableCell>
-                <PhoneCell row={row} />
-              </TableCell>
-              <TableCell className="text-muted-foreground">
-                {row.nextReminderDate ? `programat ${formatRoDate(row.nextReminderDate)}` : '—'}
-              </TableCell>
-            </TableRow>
-          ))}
+          {rows.map((row) => {
+            const excluded = row.phoneE164 != null && suppressed.has(row.phoneE164);
+            return (
+              <TableRow key={row.policyId}>
+                <TableCell>
+                  <Link
+                    href={`/clients/${row.clientId}`}
+                    className="text-primary font-medium hover:underline"
+                  >
+                    {row.clientName}
+                  </Link>
+                </TableCell>
+                <TableCell>
+                  {row.type}
+                  {row.subtype ? ` / ${row.subtype}` : ''}
+                </TableCell>
+                <TableCell className="tabular-nums">{row.serie}</TableCell>
+                <TableCell className="tabular-nums">{row.plate ?? '—'}</TableCell>
+                <TableCell className="tabular-nums">{formatRoDate(row.expiryDate)}</TableCell>
+                <TableCell>
+                  <PhoneCell row={row} excluded={excluded} />
+                </TableCell>
+                <TableCell className="text-muted-foreground">
+                  {excluded
+                    ? 'exclus'
+                    : row.nextReminderDate
+                      ? `programat ${formatRoDate(row.nextReminderDate)}`
+                      : '—'}
+                </TableCell>
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
     </Card>
