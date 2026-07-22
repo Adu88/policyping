@@ -122,7 +122,7 @@ if (m === 2) return isLeapYear(y) ? 29 : 28;
 return m === 4 || m === 6 || m === 9 || m === 11 ? 30 : 31;
 }
 
-function isRealCalDate(d: CalDate): boolean {
+export function isRealCalDate(d: CalDate): boolean {
 return (
   d.y >= 1900 &&
   d.y <= 2200 &&

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildXls1904Buffer, buildXlsBuffer } from '../../../tests/helpers/build-xls';
-import { parse24BrokerXls, REQUIRED_HEADERS } from './parse24broker';
+import { parse24BrokerXls, parseIssueDate, REQUIRED_HEADERS } from './parse24broker';
 
 const HEADERS: string[] = [
 'Data emiterii',
@@ -117,9 +117,18 @@ it('extracts a fully populated row with exact dates and rowIndex 2', () => {
       phoneRaw: '0744 324853',
       start: { y: 2026, m: 8, d: 1 },
       end: { y: 2027, m: 7, d: 31 },
+      renewed: false,
       rowIndex: 2,
     },
   ]);
+});
+
+it('flags a row marked "Reinoit de:" as renewed (trailing broker column)', () => {
+  const marked = [...VALID_ROW, 'Reinoit de: GREATEST DRIVE TEAM SRL'];
+  const { rows, errors } = expectOk(buildXlsBuffer([HEADERS, marked]));
+  expect(errors).toEqual([]);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].renewed).toBe(true);
 });
 
 it('maps empty Subtip/plate/VIN/Telefon to null (PRODUSE CONEXE shape)', () => {
@@ -169,14 +178,12 @@ it('rebases 1904-date-system workbooks (+1462 days)', () => {
 });
 
 describe('parse24BrokerXls — row rejects (Romanian reasons)', () => {
-it('rejects a text-cell issue date', () => {
+it('parses a text-cell (DD/MM/YYYY) issue date — .ods / text exports', () => {
   const textDate = rowWith({ 0: '16/07/2025' });
   const { rows, errors } = expectOk(buildXlsBuffer([HEADERS, textDate]));
-  expect(rows).toEqual([]);
-  expect(errors).toHaveLength(1);
-  expect(errors[0].rowIndex).toBe(2);
-  expect(errors[0].reason).toBe('Data emiterii lipsește sau nu este o dată validă');
-  expect(errors[0].raw['Asigurat']).toBe('ILINESCU ION');
+  expect(errors).toEqual([]);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].issueDate).toEqual({ y: 2025, m: 7, d: 16 });
 });
 
 it('rejects missing mandatory fields with field-specific reasons', () => {
@@ -240,5 +247,18 @@ describe('review fixes — header drift and corrupted input', () => {
     if (!result.ok) {
       expect(result.headerDiff.extra).toEqual(['fisier corupt sau ilizibil']);
     }
+  });
+});
+
+describe('parseIssueDate — .ods / text date tolerance', () => {
+  it('parses DD/MM/YYYY, ISO, and .ods Date cells', () => {
+    expect(parseIssueDate('16/07/2025', false)).toEqual({ y: 2025, m: 7, d: 16 });
+    expect(parseIssueDate('2025-07-16', false)).toEqual({ y: 2025, m: 7, d: 16 });
+    expect(parseIssueDate(new Date(Date.UTC(2025, 6, 16)), false)).toEqual({ y: 2025, m: 7, d: 16 });
+  });
+  it('returns null for impossible dates so the row falls back instead of crashing the batch', () => {
+    expect(parseIssueDate('30/02/2025', false)).toBeNull();
+    expect(parseIssueDate('9999-99-99', false)).toBeNull();
+    expect(parseIssueDate('gibberish', false)).toBeNull();
   });
 });

@@ -99,4 +99,16 @@ it('confirm-renewals, conflicts, suggestions and duplicates open worklist items'
     const res2 = await applyImportPlan(orgId, db, planImport([a, b], snap1, T, 7), runId, OFFSETS, T);
     expect(res2.worklistOpened).toBe(0);
   });
+
+  it('renewed row ("Reinoit de") is stored renewed with NO reminders (review HIGH-2)', async () => {
+    const empty = await loadExistingSnapshot(orgId, db);
+    const res = await applyImportPlan(orgId, db, planImport([mkRow({ renewed: true })], empty, T, 7), runId, OFFSETS, T);
+    expect(res.renewed).toBe(1);
+    expect(res.created).toBe(0);
+    expect(res.remindersCreated).toBe(0);
+    const pols = await db.select().from(policies).where(sql`org_id = ${orgId} and serie = 'S-1'`);
+    expect(pols[0].status).toBe('renewed');
+    const rems = await db.select().from(reminders).where(sql`org_id = ${orgId} and policy_id = ${pols[0].id}`);
+    expect(rems).toHaveLength(0);
+  });
 });

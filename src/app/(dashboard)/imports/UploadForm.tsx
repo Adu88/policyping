@@ -39,8 +39,8 @@ export function UploadForm({ orgId }: { orgId: string }) {
           <Button asChild className={cn(busy && 'pointer-events-none opacity-50')}>
             <label className="cursor-pointer">
               <Upload className="size-4" aria-hidden />
-              {busy ? 'Se procesează…' : 'Încarcă raport (.xls)'}
-              <input type="file" accept=".xls,.xlsx" className="hidden" disabled={busy}
+              {busy ? 'Se procesează…' : 'Încarcă raport (.xls/.ods)'}
+              <input type="file" accept=".xls,.xlsx,.ods" className="hidden" disabled={busy}
                 onChange={e => e.target.files?.[0] && onFile(e.target.files[0])} />
             </label>
           </Button>

@@ -70,9 +70,16 @@ return db.transaction(async (tx) => {
       orgId, clientId, vehicleId, serie: p.row.serie, insurer: p.row.insurer,
       type: p.row.type, subtype: p.row.subtype, issueDate: toIsoDate(p.row.issueDate),
       startDate: toIsoDate(p.row.start), expiryDate: toIsoDate(p.row.end),
-      status: 'active', sourceImportId: importRunId,
+      status: p.row.renewed ? 'renewed' : 'active', sourceImportId: importRunId,
     }).returning({ id: policies.id });
     policyIdByRowIndex.set(p.row.rowIndex, pol.id);
+
+    // Already renewed at the broker ("Reinoit de: …"): keep the policy for the
+    // record but NEVER schedule reminders — don't message a client who renewed.
+    if (p.row.renewed) {
+      res.renewed++;
+      continue;
+    }
     res.created++;
 
     const drafts = computeReminders(p.row.end, offsets, today);
