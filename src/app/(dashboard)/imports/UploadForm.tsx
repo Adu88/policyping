@@ -24,9 +24,18 @@ export function UploadForm({ orgId }: { orgId: string }) {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ storagePath: path, filename: file.name }),
       });
-      const body = await res.json();
-      if (res.status === 409) throw new Error('Un import rulează deja — așteptați să se termine.');
-      router.push(`/imports/${body.importRunId}`);
+      if (res.status === 409) throw new Error('Un import rulează deja — reîncărcați pagina peste un minut.');
+      // 200 = gata, 422 = finalizat cu rânduri respinse — ambele întorc JSON cu importRunId.
+      if (res.ok || res.status === 422) {
+        const body = await res.json().catch(() => null);
+        if (!body?.importRunId) throw new Error('Răspuns neașteptat de la server.');
+        router.push(`/imports/${body.importRunId}`);
+        return;
+      }
+      // Orice altceva (timeout/eroare) e de obicei o pagină non-JSON — mesaj clar, nu „Unexpected token".
+      throw new Error(
+        'Importul nu a putut fi finalizat — probabil fișierul e prea mare. Exportați o perioadă mai scurtă (ex: expirările din următoarele ~45 de zile) și reîncercați.',
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : 'eroare la încărcare');
     } finally { setBusy(false); }

@@ -3,6 +3,9 @@ import { getServiceDb, getServiceSupabase } from '@/db/client';
 import { getSessionOrg } from '@/lib/auth/session';   // slice F Task F1
 import { runImport } from '@/lib/import/run';
 
+// A large portfolio does many inserts — give the function generous headroom.
+export const maxDuration = 300;
+
 export async function POST(req: NextRequest) {
 const session = await getSessionOrg();
 if (!session) return NextResponse.json({ error: 'neautentificat' }, { status: 401 });
