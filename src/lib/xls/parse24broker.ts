@@ -126,10 +126,32 @@ export function parseIssueDate(cell: unknown, date1904: boolean): CalDate | null
   return null;
 }
 
+/**
+ * Read the workbook, tolerating the broker's "HTML export" trap: some 24Broker
+ * export buttons produce an HTML `<table>` saved with a .xls/.xlsx name. Feeding
+ * that to SheetJS's binary reader misfires — its sniffer treats the raw HTML
+ * source as tab-delimited text (every markup line becomes a junk row), so the
+ * real header is never found and the import hard-rejects. Detect the non-binary
+ * case (not OLE `.xls`, not ZIP `.xlsx`/`.ods`) and parse the `<table>` as HTML.
+ */
+function readWorkbook(buf: ArrayBuffer): XLSX.WorkBook {
+  const bytes = new Uint8Array(buf);
+  const isOle = bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0;
+  const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b; // "PK"
+  if (!isOle && !isZip) {
+    // Strip a UTF-8 BOM, then start at the table so a leading <meta>/<head> with
+    // no <html>/<body> wrapper can't derail SheetJS's HTML detection.
+    const text = new TextDecoder('utf-8').decode(bytes).replace(/^﻿/, '');
+    const start = text.search(/<table[\s>]/i);
+    if (start !== -1) return XLSX.read(text.slice(start), { type: 'string' });
+  }
+  return XLSX.read(bytes, { type: 'array', cellDates: false });
+}
+
 export function parse24BrokerXls(buf: ArrayBuffer): ParseResult {
   let wb: XLSX.WorkBook;
   try {
-    wb = XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: false });
+    wb = readWorkbook(buf);
   } catch {
     // Corrupted/truncated binary (e.g. partial browser upload): reject inside the
     // closed ParseResult union instead of throwing an opaque SheetJS error.

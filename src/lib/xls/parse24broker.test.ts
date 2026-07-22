@@ -262,3 +262,66 @@ describe('parseIssueDate — .ods / text date tolerance', () => {
     expect(parseIssueDate('gibberish', false)).toBeNull();
   });
 });
+
+describe('parse24BrokerXls — HTML-table export (a .xls that is really HTML)', () => {
+  // Some 24Broker export buttons emit an HTML <table> saved with a .xls name,
+  // preceded by a UTF-8 BOM + stray <meta> and no <html>/<body> wrapper. The
+  // binary sniffer misreads it as tab-delimited text; the parser must detect
+  // HTML and parse the <table>.
+  function htmlExport(dataRows: string[][]): ArrayBuffer {
+    const cell = (c: string) => `<td>${c || '&nbsp;'}</td>`;
+    // 14 named headers + one trailing header-less column (the "renewed" slot).
+    const th = [...REQUIRED_HEADERS, ''].map((h) => `<th>${h || '&nbsp;'}</th>`).join('');
+    const trs = dataRows.map((cells) => `<tr>${cells.map(cell).join('')}</tr>`).join('');
+    const html =
+      '﻿\t\t<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />\n' +
+      `<table border="1"><tr>${th}</tr>${trs}</table>`;
+    return new TextEncoder().encode(html).buffer as ArrayBuffer;
+  }
+
+  // 14 named fields + trailing '' for the header-less renewed column.
+  const ACTIVE_ROW: string[] = [
+    '18/07/2025', 'RCA', 'Asig 10%', 'RO/31/X', 'AXERIA IARD SA/Bucuresti',
+    'AG70VIX', 'WAUZZZ4F85N116585', 'GREATEST DRIVE TEAM SRL', 'IORDAN PETRE',
+    '0743 227864', '', 'x@y.com', 'IORDAN PETRE', '23/07/2025-22/07/2026', '',
+  ];
+
+  it('parses an HTML export the binary sniffer would misread as text', () => {
+    const result = parse24BrokerXls(htmlExport([ACTIVE_ROW]));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.rows).toHaveLength(1);
+      expect(result.errors).toHaveLength(0);
+      const r = result.rows[0];
+      expect(r.insuredName).toBe('IORDAN PETRE');
+      expect(r.serie).toBe('RO/31/X');
+      expect(r.plate).toBe('AG70VIX');
+      expect(r.end).toEqual({ y: 2026, m: 7, d: 22 });
+      expect(r.renewed).toBeFalsy();
+    }
+  });
+
+  it('detects the "Reinoit de" marker in the trailing header-less column', () => {
+    const renewedRow = [...ACTIVE_ROW];
+    renewedRow[14] = 'Reinoit de: GREATEST DRIVE TEAM SRL 48669833 - AG02';
+    const result = parse24BrokerXls(htmlExport([ACTIVE_ROW, renewedRow]));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.rows).toHaveLength(2);
+      expect(result.rows[0].renewed).toBeFalsy();
+      expect(result.rows[1].renewed).toBe(true);
+    }
+  });
+
+  it('still hard-rejects header drift in an HTML export', () => {
+    const bad = REQUIRED_HEADERS.map((h) => (h === 'Telefon' ? 'Telefon mobil' : h));
+    const th = [...bad, ''].map((h) => `<th>${h || '&nbsp;'}</th>`).join('');
+    const html = `﻿<meta charset="utf-8"/><table><tr>${th}</tr></table>`;
+    const result = parse24BrokerXls(new TextEncoder().encode(html).buffer as ArrayBuffer);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.headerDiff.missing).toContain('Telefon');
+      expect(result.headerDiff.extra).toContain('Telefon mobil');
+    }
+  });
+});
