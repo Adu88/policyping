@@ -12,6 +12,12 @@ export type PolicyStatus = 'active' | 'renewed' | 'expired' | 'cancelled' | 'sol
 // is aliased `p` in the enclosing query.
 const HAS_PENDING_REMINDER = sql`EXISTS (SELECT 1 FROM reminders rp WHERE rp.org_id = p.org_id AND rp.policy_id = p.id AND rp.status IN ('pending', 'claimed'))`;
 
+const HAS_FAILED_REMINDER = sql`EXISTS (SELECT 1 FROM reminders rf WHERE rf.org_id = p.org_id AND rf.policy_id = p.id AND rf.status IN ('failed', 'failed_expired'))`;
+
+// A policy the system cannot reach: no valid phone at all, or a message that
+// failed to send. Assumes the best-phone lateral is aliased `ph`.
+const IS_PROBLEM = sql`(ph.e164 IS NULL OR ${HAS_FAILED_REMINDER})`;
+
 export type VehicleRow = {
   id: string;
   orgId: string;
@@ -149,12 +155,13 @@ export async function updatePolicyExpiry(
 
 /**
  * Which slice of the expiring window to show. MECE by design so nothing hides:
- * - 'programate': in-window, still has a pending/claimed reminder (queued to send)
- * - 'contactate': in-window, nothing left pending (sent/delivered/skipped/failed)
- * - 'expirate':  expiry date already in the past (still 'active' = not renewed)
+ * - 'programate': in-window, reachable, still has a pending/claimed reminder
+ * - 'contactate': in-window, reachable, nothing left pending (sent/delivered/skipped)
+ * - 'probleme':   in-window but unreachable — no phone, or a failed message
+ * - 'expirate':   expiry date already in the past (still 'active' = not renewed)
  * Omitted = legacy behaviour (all active in-window policies), kept for callers/tests.
  */
-export type ExpiringView = 'programate' | 'contactate' | 'expirate';
+export type ExpiringView = 'programate' | 'contactate' | 'probleme' | 'expirate';
 
 export type ExpiringFilter = {
   withinDays: number;
@@ -206,8 +213,9 @@ export async function listExpiringPolicies(
     conditions.push(sql`p.expiry_date < ${todayIso}`);
   } else {
     conditions.push(sql`p.expiry_date >= ${todayIso}`, sql`p.expiry_date <= ${horizonIso}`);
-    if (filter.view === 'programate') conditions.push(HAS_PENDING_REMINDER);
-    else if (filter.view === 'contactate') conditions.push(sql`NOT ${HAS_PENDING_REMINDER}`);
+    if (filter.view === 'probleme') conditions.push(IS_PROBLEM);
+    else if (filter.view === 'programate') conditions.push(sql`NOT ${IS_PROBLEM}`, HAS_PENDING_REMINDER);
+    else if (filter.view === 'contactate') conditions.push(sql`NOT ${IS_PROBLEM}`, sql`NOT ${HAS_PENDING_REMINDER}`);
   }
   if (filter.type) conditions.push(sql`p.type = ${filter.type}`);
   if (filter.insurer) conditions.push(sql`p.insurer = ${filter.insurer}`);
@@ -296,7 +304,7 @@ export async function listExpiringPolicies(
   return { rows, total };
 }
 
-export type ExpiringViewCounts = { programate: number; contactate: number; expirate: number };
+export type ExpiringViewCounts = { programate: number; contactate: number; probleme: number; expirate: number };
 
 /**
  * Counts for the three tab labels in one query. Applies the same field filters
@@ -329,10 +337,12 @@ export async function countExpiringViews(
     SELECT
       count(*) FILTER (WHERE bucket = 'programate')::int AS programate,
       count(*) FILTER (WHERE bucket = 'contactate')::int AS contactate,
-      count(*) FILTER (WHERE bucket = 'expirate')::int  AS expirate
+      count(*) FILTER (WHERE bucket = 'probleme')::int   AS probleme,
+      count(*) FILTER (WHERE bucket = 'expirate')::int   AS expirate
     FROM (
       SELECT CASE
         WHEN p.expiry_date < ${todayIso} THEN 'expirate'
+        WHEN p.expiry_date <= ${horizonIso} AND ${IS_PROBLEM} THEN 'probleme'
         WHEN p.expiry_date <= ${horizonIso} AND ${HAS_PENDING_REMINDER} THEN 'programate'
         WHEN p.expiry_date <= ${horizonIso} THEN 'contactate'
         ELSE 'other'
@@ -355,6 +365,7 @@ export async function countExpiringViews(
   return {
     programate: Number(row?.programate ?? 0),
     contactate: Number(row?.contactate ?? 0),
+    probleme: Number(row?.probleme ?? 0),
     expirate: Number(row?.expirate ?? 0),
   };
 }

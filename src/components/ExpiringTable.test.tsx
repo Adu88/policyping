@@ -62,10 +62,13 @@ describe('ExpiringTable', () => {
       />,
     );
     expect(screen.getByText('lipsește')).not.toBeNull();
+    // Missing phone → the Memento column states it plainly rather than "—".
+    expect(screen.getByText('fără telefon')).not.toBeNull();
     // Suspect phone now renders as the number plus "suspect" / "dezabonat" badges.
     expect(screen.getByText('+40777000000')).not.toBeNull();
     expect(screen.getByText('suspect')).not.toBeNull();
     expect(screen.getByText('dezabonat')).not.toBeNull();
-    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2);
+    // The missing-phone row still has a "—" for its absent plate.
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(1);
   });
 });

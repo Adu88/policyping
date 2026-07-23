@@ -24,12 +24,14 @@ function first(v: string | string[] | undefined): string | undefined {
 const VIEWS: { key: ExpiringView; label: string }[] = [
   { key: 'programate', label: 'Programate' },
   { key: 'contactate', label: 'Contactate' },
+  { key: 'probleme', label: 'Probleme' },
   { key: 'expirate', label: 'Expirate' },
 ];
 
 const EMPTY_MSG: Record<ExpiringView, string> = {
   programate: 'Nicio poliță programată pentru trimitere în fereastra selectată.',
   contactate: 'Nicio poliță contactată încă în fereastra selectată.',
+  probleme: 'Nicio poliță cu probleme de contact (telefon lipsă sau mesaj eșuat).',
   expirate: 'Nicio poliță expirată.',
 };
 

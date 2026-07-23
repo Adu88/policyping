@@ -41,8 +41,12 @@ describe('expiring views + renewal stats', () => {
     // Expirate: expiry already in the past, still active.
     await seedPolicyFor(db, orgId, ion, { serie: 'RCA-102', expiry: '2026-07-10', plate: 'AG102CC' });
 
-    // Contactate: in-window, no reminders at all (nothing pending → not "programate").
+    // Probleme: in-window but ION has no phone → unreachable.
     await seedPolicyFor(db, orgId, ion, { serie: 'RCA-103', expiry: '2026-07-28', plate: 'AG103DD' });
+
+    // Probleme: ANA has a valid phone, but the message failed to send.
+    const p7 = await seedPolicyFor(db, orgId, ana, { serie: 'RCA-106', expiry: '2026-08-05', plate: 'AG106GG' });
+    await seedReminderFor(db, orgId, p7, { scheduledFor: '2026-07-21', expirySnapshot: '2026-08-05', status: 'failed' });
 
     // Renewed policies → their clients are "recurring".
     await seedPolicyFor(db, orgId, ion, { serie: 'RCA-104', expiry: '2026-06-01', status: 'renewed', plate: 'AG104EE' });
@@ -60,13 +64,20 @@ describe('expiring views + renewal stats', () => {
     expect(rows.map((r) => r.serie)).toEqual(['RCA-100']);
   });
 
-  it('view=contactate returns in-window policies with nothing pending', async () => {
+  it('view=contactate returns reachable in-window policies with nothing pending', async () => {
     const { rows } = await listExpiringPolicies(orgId, today, { withinDays: 30, view: 'contactate' }, db);
-    expect(rows.map((r) => r.serie).sort()).toEqual(['RCA-101', 'RCA-103']);
-    // The delivered reminder surfaces as last-processed for the Memento column.
-    const contacted = rows.find((r) => r.serie === 'RCA-101');
-    expect(contacted?.nextReminderDate).toBeNull();
-    expect(contacted?.lastReminderStatus).toBe('delivered');
+    // RCA-103 (no phone) and RCA-106 (failed) are reachability problems, not contactate.
+    expect(rows.map((r) => r.serie)).toEqual(['RCA-101']);
+    const contacted = rows[0];
+    expect(contacted.nextReminderDate).toBeNull();
+    expect(contacted.lastReminderStatus).toBe('delivered');
+  });
+
+  it('view=probleme returns in-window policies with no phone or a failed message', async () => {
+    const { rows } = await listExpiringPolicies(orgId, today, { withinDays: 30, view: 'probleme' }, db);
+    expect(rows.map((r) => r.serie).sort()).toEqual(['RCA-103', 'RCA-106']);
+    expect(rows.find((r) => r.serie === 'RCA-103')?.phoneStatus).toBe('missing');
+    expect(rows.find((r) => r.serie === 'RCA-106')?.lastReminderStatus).toBe('failed');
   });
 
   it('view=expirate returns only already-expired active policies', async () => {
@@ -76,7 +87,7 @@ describe('expiring views + renewal stats', () => {
 
   it('countExpiringViews partitions policies across the three tabs', async () => {
     const counts = await countExpiringViews(orgId, today, { withinDays: 30 }, db);
-    expect(counts).toEqual({ programate: 1, contactate: 2, expirate: 1 });
+    expect(counts).toEqual({ programate: 1, contactate: 1, probleme: 2, expirate: 1 });
   });
 
   it('getRenewalStats counts recurring clients, percentage and pending confirmations', async () => {

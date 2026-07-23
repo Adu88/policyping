@@ -24,6 +24,8 @@ const MEMENTO_LABEL: Record<string, string> = {
 // recent processed one; excluded phones always read "exclus".
 function mementoText(row: ExpiringPolicyRow, excluded: boolean): string {
   if (excluded) return 'exclus';
+  // No phone → any queued reminder would just be skipped; say so plainly.
+  if (row.phoneStatus === 'missing') return 'fără telefon';
   if (row.nextReminderDate) return `programat ${formatRoDate(row.nextReminderDate)}`;
   if (row.lastReminderStatus) {
     const label = MEMENTO_LABEL[row.lastReminderStatus] ?? row.lastReminderStatus;
