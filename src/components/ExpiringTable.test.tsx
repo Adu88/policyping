@@ -11,6 +11,7 @@ function row(overrides: Partial<ExpiringPolicyRow> = {}): ExpiringPolicyRow {
     plate: 'AG15MVO', vin: 'VIN00000000000001',
     phoneE164: '+40721111111', phoneStatus: 'valid', optedOut: false,
     nextReminderDate: '2026-07-18', nextReminderStatus: 'pending',
+    lastReminderDate: null, lastReminderStatus: null,
     ...overrides,
   };
 }
@@ -28,6 +29,27 @@ describe('ExpiringTable', () => {
     expect(screen.getByText('25.07.2026')).not.toBeNull();
     expect(screen.getByText('programat 18.07.2026')).not.toBeNull();
     expect(screen.getByText('+40721111111')).not.toBeNull();
+  });
+
+  it('shows the last processed status when no reminder is pending (Contactate view)', () => {
+    render(
+      <ExpiringTable
+        rows={[
+          row({
+            nextReminderDate: null,
+            nextReminderStatus: null,
+            lastReminderDate: '2026-07-23',
+            lastReminderStatus: 'delivered',
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByText('livrat 23.07.2026')).not.toBeNull();
+  });
+
+  it('accepts a custom empty message', () => {
+    render(<ExpiringTable rows={[]} emptyMessage="Nicio poliță expirată." />);
+    expect(screen.getByText('Nicio poliță expirată.')).not.toBeNull();
   });
 
   it('renders missing/suspect phone and opted-out markers', () => {

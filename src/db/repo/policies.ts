@@ -6,6 +6,12 @@ import { policies, reminders, vehicles } from '../schema';
 
 export type PolicyStatus = 'active' | 'renewed' | 'expired' | 'cancelled' | 'sold' | 'muted';
 
+// Single source of truth for "this policy still has an unsent reminder". Shared by
+// listExpiringPolicies (view filter) and countExpiringViews (tab counts) so the
+// tab totals and the listed rows can never drift apart. Assumes the policies table
+// is aliased `p` in the enclosing query.
+const HAS_PENDING_REMINDER = sql`EXISTS (SELECT 1 FROM reminders rp WHERE rp.org_id = p.org_id AND rp.policy_id = p.id AND rp.status IN ('pending', 'claimed'))`;
+
 export type VehicleRow = {
   id: string;
   orgId: string;
@@ -141,8 +147,18 @@ export async function updatePolicyExpiry(
   return rows.length;
 }
 
+/**
+ * Which slice of the expiring window to show. MECE by design so nothing hides:
+ * - 'programate': in-window, still has a pending/claimed reminder (queued to send)
+ * - 'contactate': in-window, nothing left pending (sent/delivered/skipped/failed)
+ * - 'expirate':  expiry date already in the past (still 'active' = not renewed)
+ * Omitted = legacy behaviour (all active in-window policies), kept for callers/tests.
+ */
+export type ExpiringView = 'programate' | 'contactate' | 'expirate';
+
 export type ExpiringFilter = {
   withinDays: number;
+  view?: ExpiringView;
   type?: string;
   insurer?: string;
   month?: string; // 'YYYY-MM'
@@ -167,6 +183,10 @@ export type ExpiringPolicyRow = {
   optedOut: boolean;
   nextReminderDate: string | null;
   nextReminderStatus: string | null;
+  /** Most recent already-processed reminder (sent/delivered/failed/skipped) — powers
+   * the Memento column in the "Contactate" view where there is no pending reminder. */
+  lastReminderDate: string | null;
+  lastReminderStatus: string | null;
 };
 
 export const EXPIRING_PAGE_LIMIT = 500;
@@ -181,12 +201,14 @@ export async function listExpiringPolicies(
 ): Promise<ExpiringResult> {
   const todayIso = toIsoDate(today);
   const horizonIso = toIsoDate(addDays(today, filter.withinDays));
-  const conditions = [
-    sql`p.org_id = ${orgId}`,
-    sql`p.status = 'active'`,
-    sql`p.expiry_date >= ${todayIso}`,
-    sql`p.expiry_date <= ${horizonIso}`,
-  ];
+  const conditions = [sql`p.org_id = ${orgId}`, sql`p.status = 'active'`];
+  if (filter.view === 'expirate') {
+    conditions.push(sql`p.expiry_date < ${todayIso}`);
+  } else {
+    conditions.push(sql`p.expiry_date >= ${todayIso}`, sql`p.expiry_date <= ${horizonIso}`);
+    if (filter.view === 'programate') conditions.push(HAS_PENDING_REMINDER);
+    else if (filter.view === 'contactate') conditions.push(sql`NOT ${HAS_PENDING_REMINDER}`);
+  }
   if (filter.type) conditions.push(sql`p.type = ${filter.type}`);
   if (filter.insurer) conditions.push(sql`p.insurer = ${filter.insurer}`);
   if (filter.month) conditions.push(sql`to_char(p.expiry_date, 'YYYY-MM') = ${filter.month}`);
@@ -208,6 +230,9 @@ export async function listExpiringPolicies(
     );
   }
   const where = sql.join(conditions, sql.raw(' AND '));
+  // Expired policies read newest-first (most recently lapsed on top); the upcoming
+  // views read soonest-expiry-first.
+  const orderExpiry = filter.view === 'expirate' ? sql.raw('DESC') : sql.raw('ASC');
   const result = await db.execute(sql`
     SELECT count(*) OVER() AS total_count,
            p.id AS policy_id, p.serie, p.insurer, p.type, p.subtype,
@@ -215,7 +240,8 @@ export async function listExpiringPolicies(
            c.id AS client_id, c.full_name AS client_name,
            v.plate, v.vin,
            ph.e164 AS phone_e164, ph.status AS phone_status, coalesce(ph.opted_out, false) AS opted_out,
-           nr.scheduled_for::text AS next_reminder_date, nr.status AS next_reminder_status
+           nr.scheduled_for::text AS next_reminder_date, nr.status AS next_reminder_status,
+           lc.d::text AS last_reminder_date, lc.status AS last_reminder_status
     FROM policies p
     JOIN clients c ON c.id = p.client_id AND c.org_id = p.org_id
     LEFT JOIN vehicles v ON v.id = p.vehicle_id AND v.org_id = p.org_id
@@ -234,8 +260,16 @@ export async function listExpiringPolicies(
       ORDER BY r.scheduled_for
       LIMIT 1
     ) nr ON true
+    LEFT JOIN LATERAL (
+      SELECT coalesce(r.sent_at::date, r.scheduled_for) AS d, r.status
+      FROM reminders r
+      WHERE r.org_id = p.org_id AND r.policy_id = p.id
+        AND r.status IN ('sent', 'delivered', 'failed', 'failed_expired', 'skipped')
+      ORDER BY r.sent_at DESC NULLS LAST, r.scheduled_for DESC
+      LIMIT 1
+    ) lc ON true
     WHERE ${where}
-    ORDER BY p.expiry_date ASC, c.full_name ASC
+    ORDER BY p.expiry_date ${orderExpiry}, c.full_name ASC
     LIMIT 500
   `);
   const raw = Array.from(result as Iterable<Record<string, unknown>>);
@@ -256,8 +290,73 @@ export async function listExpiringPolicies(
     optedOut: r.opted_out as boolean,
     nextReminderDate: (r.next_reminder_date as string | null) ?? null,
     nextReminderStatus: (r.next_reminder_status as string | null) ?? null,
+    lastReminderDate: (r.last_reminder_date as string | null) ?? null,
+    lastReminderStatus: (r.last_reminder_status as string | null) ?? null,
   }));
   return { rows, total };
+}
+
+export type ExpiringViewCounts = { programate: number; contactate: number; expirate: number };
+
+/**
+ * Counts for the three tab labels in one query. Applies the same field filters
+ * (type/insurer/month/phone/q) as the list, but classifies every matching policy
+ * into exactly one bucket — so the tab totals always add up to what the tabs show.
+ */
+export async function countExpiringViews(
+  orgId: string,
+  today: CalDate,
+  filter: ExpiringFilter,
+  db: Db,
+): Promise<ExpiringViewCounts> {
+  const todayIso = toIsoDate(today);
+  const horizonIso = toIsoDate(addDays(today, filter.withinDays));
+  const conditions = [sql`p.org_id = ${orgId}`, sql`p.status = 'active'`];
+  if (filter.type) conditions.push(sql`p.type = ${filter.type}`);
+  if (filter.insurer) conditions.push(sql`p.insurer = ${filter.insurer}`);
+  if (filter.month) conditions.push(sql`to_char(p.expiry_date, 'YYYY-MM') = ${filter.month}`);
+  if (filter.phoneStatus === 'missing') conditions.push(sql`ph.e164 IS NULL`);
+  else if (filter.phoneStatus) conditions.push(sql`ph.status = ${filter.phoneStatus}`);
+  if (filter.q) {
+    const nameNeedle = `%${normalizeText(filter.q)}%`;
+    const rawNeedle = `%${filter.q.toUpperCase()}%`;
+    conditions.push(
+      sql`(c.normalized_name LIKE ${nameNeedle} OR upper(coalesce(v.plate, '')) LIKE ${rawNeedle} OR upper(p.serie) LIKE ${rawNeedle})`,
+    );
+  }
+  const where = sql.join(conditions, sql.raw(' AND '));
+  const result = await db.execute(sql`
+    SELECT
+      count(*) FILTER (WHERE bucket = 'programate')::int AS programate,
+      count(*) FILTER (WHERE bucket = 'contactate')::int AS contactate,
+      count(*) FILTER (WHERE bucket = 'expirate')::int  AS expirate
+    FROM (
+      SELECT CASE
+        WHEN p.expiry_date < ${todayIso} THEN 'expirate'
+        WHEN p.expiry_date <= ${horizonIso} AND ${HAS_PENDING_REMINDER} THEN 'programate'
+        WHEN p.expiry_date <= ${horizonIso} THEN 'contactate'
+        ELSE 'other'
+      END AS bucket
+      FROM policies p
+      JOIN clients c ON c.id = p.client_id AND c.org_id = p.org_id
+      LEFT JOIN vehicles v ON v.id = p.vehicle_id AND v.org_id = p.org_id
+      LEFT JOIN LATERAL (
+        SELECT cp.e164, cp.status
+        FROM client_phones l
+        JOIN contact_phones cp ON cp.id = l.phone_id AND cp.org_id = p.org_id
+        WHERE l.client_id = c.id
+        ORDER BY (cp.status = 'valid') DESC, cp.e164
+        LIMIT 1
+      ) ph ON true
+      WHERE ${where}
+    ) t
+  `);
+  const row = Array.from(result as Iterable<Record<string, unknown>>)[0];
+  return {
+    programate: Number(row?.programate ?? 0),
+    contactate: Number(row?.contactate ?? 0),
+    expirate: Number(row?.expirate ?? 0),
+  };
 }
 
 export type FilterOptions = { types: string[]; insurers: string[] };
@@ -283,6 +382,62 @@ await db.transaction(async (tx) => {
   await tx.update(reminders).set({ status: 'cancelled' })
     .where(and(eq(reminders.orgId, orgId), eq(reminders.policyId, policyId), eq(reminders.status, 'pending')));
 });
+}
+
+export type RenewalRow = {
+  policyId: string;
+  clientId: string;
+  clientName: string;
+  type: string;
+  plate: string | null;
+  vin: string | null;
+  expiryDate: string;
+};
+
+export type RenewalStats = {
+  totalClients: number;
+  /** Distinct clients who have at least one renewed policy (explicit "Reinoit de"
+   * marker OR auto-detected same-vehicle renewal). */
+  recurringClients: number;
+  pct: number; // recurringClients / totalClients, 0..100
+  /** Open "possible renewal" worklist items awaiting human confirmation. */
+  pendingConfirm: number;
+  recent: RenewalRow[];
+};
+
+export async function getRenewalStats(orgId: string, db: Db): Promise<RenewalStats> {
+  const aggRes = await db.execute(sql`
+    SELECT
+      (SELECT count(*)::int FROM clients WHERE org_id = ${orgId}) AS total_clients,
+      (SELECT count(DISTINCT client_id)::int FROM policies WHERE org_id = ${orgId} AND status = 'renewed') AS recurring_clients,
+      (SELECT count(*)::int FROM worklist_items WHERE org_id = ${orgId} AND kind = 'renewal_confirm' AND status = 'open') AS pending_confirm
+  `);
+  const agg = Array.from(aggRes as Iterable<Record<string, unknown>>)[0] ?? {};
+  const totalClients = Number(agg.total_clients ?? 0);
+  const recurringClients = Number(agg.recurring_clients ?? 0);
+  const pendingConfirm = Number(agg.pending_confirm ?? 0);
+  const pct = totalClients === 0 ? 0 : Math.round((recurringClients / totalClients) * 100);
+
+  const listRes = await db.execute(sql`
+    SELECT p.id AS policy_id, p.type, p.expiry_date::text AS expiry_date,
+           c.id AS client_id, c.full_name AS client_name, v.plate, v.vin
+    FROM policies p
+    JOIN clients c ON c.id = p.client_id AND c.org_id = p.org_id
+    LEFT JOIN vehicles v ON v.id = p.vehicle_id AND v.org_id = p.org_id
+    WHERE p.org_id = ${orgId} AND p.status = 'renewed'
+    ORDER BY p.expiry_date DESC, c.full_name ASC
+    LIMIT 200
+  `);
+  const recent = Array.from(listRes as Iterable<Record<string, unknown>>).map((r) => ({
+    policyId: r.policy_id as string,
+    clientId: r.client_id as string,
+    clientName: r.client_name as string,
+    type: r.type as string,
+    plate: (r.plate as string | null) ?? null,
+    vin: (r.vin as string | null) ?? null,
+    expiryDate: r.expiry_date as string,
+  }));
+  return { totalClients, recurringClients, pct, pendingConfirm, recent };
 }
 
 export async function countExpiringTomorrowWithoutPhone(orgId: string, db: Db): Promise<number> {

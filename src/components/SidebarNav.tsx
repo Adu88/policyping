@@ -8,6 +8,7 @@ import {
   ListChecks,
   PhoneOff,
   MessageSquare,
+  RefreshCw,
   Settings,
   Loader2,
   type LucideIcon,
@@ -29,6 +30,7 @@ type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean 
 
 const NAV_ITEMS: readonly NavItem[] = [
   { href: '/', label: 'Expiră curând', icon: CalendarClock, exact: true },
+  { href: '/reinnoiri', label: 'Reînnoiri', icon: RefreshCw },
   { href: '/imports', label: 'Importuri', icon: Upload },
   { href: '/worklists', label: 'Liste de lucru', icon: ListChecks },
   { href: '/suppressions', label: 'Numere excluse', icon: PhoneOff },

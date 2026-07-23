@@ -12,6 +12,26 @@ import {
   TableRow,
 } from '@/components/ui/table';
 
+const MEMENTO_LABEL: Record<string, string> = {
+  sent: 'trimis',
+  delivered: 'livrat',
+  failed: 'eșuat',
+  failed_expired: 'eșuat (expirat)',
+  skipped: 'omis',
+};
+
+// What to show in the Memento column: a queued reminder wins; otherwise the most
+// recent processed one; excluded phones always read "exclus".
+function mementoText(row: ExpiringPolicyRow, excluded: boolean): string {
+  if (excluded) return 'exclus';
+  if (row.nextReminderDate) return `programat ${formatRoDate(row.nextReminderDate)}`;
+  if (row.lastReminderStatus) {
+    const label = MEMENTO_LABEL[row.lastReminderStatus] ?? row.lastReminderStatus;
+    return row.lastReminderDate ? `${label} ${formatRoDate(row.lastReminderDate)}` : label;
+  }
+  return '—';
+}
+
 function PhoneCell({ row, excluded }: { row: ExpiringPolicyRow; excluded: boolean }) {
   if (row.phoneStatus === 'missing') {
     return (
@@ -45,14 +65,16 @@ function PhoneCell({ row, excluded }: { row: ExpiringPolicyRow; excluded: boolea
 export function ExpiringTable({
   rows,
   suppressed = new Set<string>(),
+  emptyMessage = 'Nicio poliță nu expiră în fereastra selectată.',
 }: {
   rows: ExpiringPolicyRow[];
   suppressed?: ReadonlySet<string>;
+  emptyMessage?: string;
 }) {
   if (rows.length === 0) {
     return (
       <Card className="text-muted-foreground flex items-center justify-center py-16 text-sm">
-        Nicio poliță nu expiră în fereastra selectată.
+        {emptyMessage}
       </Card>
     );
   }
@@ -94,11 +116,7 @@ export function ExpiringTable({
                   <PhoneCell row={row} excluded={excluded} />
                 </TableCell>
                 <TableCell className="text-muted-foreground">
-                  {excluded
-                    ? 'exclus'
-                    : row.nextReminderDate
-                      ? `programat ${formatRoDate(row.nextReminderDate)}`
-                      : '—'}
+                  {mementoText(row, excluded)}
                 </TableCell>
               </TableRow>
             );

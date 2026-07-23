@@ -1,0 +1,90 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import {
+  testDb,
+  seedOrg,
+  seedClient,
+  seedPolicyFor,
+  seedReminderFor,
+  seedWorklistItem,
+} from './helpers/db';
+import { listExpiringPolicies, countExpiringViews, getRenewalStats } from '@/db/repo/policies';
+import { calDate } from '@/lib/dates';
+import type { Db } from '@/db/types';
+
+const today = calDate(2026, 7, 18);
+
+describe('expiring views + renewal stats', () => {
+  let db: Db;
+  let end: () => Promise<void>;
+  let orgId: string;
+
+  beforeAll(async () => {
+    ({ db, end } = testDb());
+    orgId = await seedOrg(db, 'Org Views');
+
+    const ana = await seedClient(db, orgId, 'POPESCU ANA', {
+      phone: { e164: '+40721000001', status: 'valid' },
+    });
+    const ion = await seedClient(db, orgId, 'IONESCU ION');
+    await seedClient(db, orgId, 'VASILE MARIA'); // 3rd client, never renews
+
+    // Programate: in-window, has a pending reminder.
+    const p1 = await seedPolicyFor(db, orgId, ana, { serie: 'RCA-100', expiry: '2026-07-25', plate: 'AG100AA' });
+    await seedReminderFor(db, orgId, p1, { scheduledFor: '2026-07-19', expirySnapshot: '2026-07-25', status: 'pending' });
+
+    // Contactate: in-window, reminder already delivered (nothing pending).
+    const p2 = await seedPolicyFor(db, orgId, ana, { serie: 'RCA-101', expiry: '2026-07-26', plate: 'AG101BB' });
+    await seedReminderFor(db, orgId, p2, {
+      scheduledFor: '2026-07-11', expirySnapshot: '2026-07-26', status: 'delivered', sentAt: new Date('2026-07-11T08:00:00Z'),
+    });
+
+    // Expirate: expiry already in the past, still active.
+    await seedPolicyFor(db, orgId, ion, { serie: 'RCA-102', expiry: '2026-07-10', plate: 'AG102CC' });
+
+    // Contactate: in-window, no reminders at all (nothing pending → not "programate").
+    await seedPolicyFor(db, orgId, ion, { serie: 'RCA-103', expiry: '2026-07-28', plate: 'AG103DD' });
+
+    // Renewed policies → their clients are "recurring".
+    await seedPolicyFor(db, orgId, ion, { serie: 'RCA-104', expiry: '2026-06-01', status: 'renewed', plate: 'AG104EE' });
+    await seedPolicyFor(db, orgId, ana, { serie: 'RCA-105', expiry: '2026-05-01', status: 'renewed', plate: 'AG105FF' });
+
+    await seedWorklistItem(db, orgId, { kind: 'renewal_confirm', payload: { serie: 'RCA-200' } });
+  });
+
+  afterAll(async () => {
+    await end();
+  });
+
+  it('view=programate returns only in-window policies with a pending reminder', async () => {
+    const { rows } = await listExpiringPolicies(orgId, today, { withinDays: 30, view: 'programate' }, db);
+    expect(rows.map((r) => r.serie)).toEqual(['RCA-100']);
+  });
+
+  it('view=contactate returns in-window policies with nothing pending', async () => {
+    const { rows } = await listExpiringPolicies(orgId, today, { withinDays: 30, view: 'contactate' }, db);
+    expect(rows.map((r) => r.serie).sort()).toEqual(['RCA-101', 'RCA-103']);
+    // The delivered reminder surfaces as last-processed for the Memento column.
+    const contacted = rows.find((r) => r.serie === 'RCA-101');
+    expect(contacted?.nextReminderDate).toBeNull();
+    expect(contacted?.lastReminderStatus).toBe('delivered');
+  });
+
+  it('view=expirate returns only already-expired active policies', async () => {
+    const { rows } = await listExpiringPolicies(orgId, today, { withinDays: 30, view: 'expirate' }, db);
+    expect(rows.map((r) => r.serie)).toEqual(['RCA-102']);
+  });
+
+  it('countExpiringViews partitions policies across the three tabs', async () => {
+    const counts = await countExpiringViews(orgId, today, { withinDays: 30 }, db);
+    expect(counts).toEqual({ programate: 1, contactate: 2, expirate: 1 });
+  });
+
+  it('getRenewalStats counts recurring clients, percentage and pending confirmations', async () => {
+    const stats = await getRenewalStats(orgId, db);
+    expect(stats.totalClients).toBe(3);
+    expect(stats.recurringClients).toBe(2); // ANA + ION each have a renewed policy
+    expect(stats.pct).toBe(67); // round(2/3 * 100)
+    expect(stats.pendingConfirm).toBe(1);
+    expect(stats.recent).toHaveLength(2);
+  });
+});
