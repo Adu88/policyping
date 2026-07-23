@@ -6,6 +6,7 @@ import { stalenessFromLastImport } from '@/lib/staleness';
 import { StalenessBanner } from '@/components/StalenessBanner';
 import { SignOutButton } from '@/components/SignOutButton';
 import { SidebarNav } from '@/components/SidebarNav';
+import { NavProgressProvider } from '@/components/NavProgress';
 
 export default async function DashboardLayout({ children }: { children: ReactNode }) {
   const ctx = await requireOrg();
@@ -13,6 +14,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   const latest = await getLatestDoneImport(ctx.orgId, db);
   const staleness = stalenessFromLastImport(latest ? latest.createdAt : null, new Date());
   return (
+    <NavProgressProvider>
     <div className="bg-muted/30 flex min-h-screen">
       <aside className="bg-sidebar hidden w-60 shrink-0 flex-col border-r md:flex">
         <div className="flex h-14 items-center gap-2 border-b px-5">
@@ -37,5 +39,6 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         <main className="flex-1 p-4 md:p-6">{children}</main>
       </div>
     </div>
+    </NavProgressProvider>
   );
 }

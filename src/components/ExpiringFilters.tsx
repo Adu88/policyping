@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { Search } from 'lucide-react';
 import type { FilterOptions } from '@/db/repo/policies';
+import { useNav } from '@/components/NavProgress';
 import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -37,7 +37,7 @@ export function ExpiringFilters({
   options: FilterOptions;
   current: Record<string, string>;
 }) {
-  const router = useRouter();
+  const { navigate } = useNav();
   const [tip, setTip] = useState(current.tip || ALL);
   const [asigurator, setAsigurator] = useState(current.asigurator || ALL);
   const [telefon, setTelefon] = useState(current.telefon || ALL);
@@ -58,8 +58,9 @@ export function ExpiringFilters({
     if (v.telefon !== ALL) p.set('telefon', v.telefon);
     if (v.cauta.trim()) p.set('cauta', v.cauta.trim());
     const qs = p.toString();
-    // replace(), not push(): live filtering must not flood the back button.
-    router.replace(qs ? `/?${qs}` : '/');
+    // navigate() (not router.replace): shows the shared spinner during the
+    // re-render, and still avoids flooding the back button.
+    navigate(qs ? `/?${qs}` : '/');
   }
 
   // Free-text search is debounced; skip the initial mount so loading the page

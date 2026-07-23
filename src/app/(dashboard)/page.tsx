@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { requireOrg } from '@/lib/auth/session';
 import { getPooledDb } from '@/db/client';
 import {
@@ -14,7 +13,7 @@ import { getSuppressedSet } from '@/db/repo/orgs';
 import { ExpiringFilters } from '@/components/ExpiringFilters';
 import { ExpiringTable } from '@/components/ExpiringTable';
 import { PeriodPicker } from '@/components/PeriodPicker';
-import { cn } from '@/lib/utils';
+import { ViewTabs } from '@/components/ViewTabs';
 
 type SearchParams = { [key: string]: string | string[] | undefined };
 
@@ -76,15 +75,6 @@ export default async function ExpiringSoonPage({
     Object.entries(params).map(([k, v]) => [k, first(v) ?? '']),
   );
 
-  // Tab links preserve every active filter, only swapping the `vedere` param.
-  function tabHref(key: ExpiringView): string {
-    const p = new URLSearchParams();
-    for (const [k, v] of Object.entries(current)) if (k !== 'vedere' && v) p.set(k, v);
-    if (key !== 'programate') p.set('vedere', key);
-    const qs = p.toString();
-    return qs ? `/?${qs}` : '/';
-  }
-
   return (
     <div className="flex flex-col gap-5">
       <div>
@@ -94,27 +84,7 @@ export default async function ExpiringSoonPage({
         </p>
       </div>
 
-      <div className="border-border flex gap-1 border-b">
-        {VIEWS.map((v) => {
-          const active = v.key === view;
-          return (
-            <Link
-              key={v.key}
-              href={tabHref(v.key)}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                '-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors',
-                active
-                  ? 'border-primary text-foreground'
-                  : 'text-muted-foreground hover:text-foreground border-transparent',
-              )}
-            >
-              {v.label}
-              <span className="text-muted-foreground ml-1.5 tabular-nums">{counts[v.key]}</span>
-            </Link>
-          );
-        })}
-      </div>
+      <ViewTabs current={current} active={view} counts={counts} />
 
       {view !== 'expirate' && (
         <PeriodPicker current={current} view={view} today={toIsoDate(today)} />

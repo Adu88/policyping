@@ -1,7 +1,7 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import type { ExpiringView } from '@/db/repo/policies';
+import { useNav } from '@/components/NavProgress';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -52,7 +52,7 @@ export function PeriodPicker({
   view: ExpiringView;
   today: string;
 }) {
-  const router = useRouter();
+  const { navigate } = useNav();
   const de = current.de || '';
   const pana = current.pana || '';
   const scs = shortcuts(today);
@@ -69,8 +69,18 @@ export function PeriodPicker({
     if (nde) p.set('de', nde);
     if (npana) p.set('pana', npana);
     const qs = p.toString();
-    router.replace(qs ? `/?${qs}` : '/');
+    navigate(qs ? `/?${qs}` : '/');
   }
+
+  // Open the native date picker on a click ANYWHERE in the field, not only on
+  // the small calendar glyph. showPicker() may throw without a user gesture.
+  const openPicker = (e: React.MouseEvent<HTMLInputElement>) => {
+    try {
+      e.currentTarget.showPicker?.();
+    } catch {
+      /* ignore — falls back to the browser default */
+    }
+  };
 
   const label = view === 'programate' ? 'Când se trimit mesajele' : 'Când expiră polițele';
 
@@ -108,8 +118,9 @@ export function PeriodPicker({
               id="pp-de"
               type="date"
               value={de}
+              onClick={openPicker}
               onChange={(e) => go({ de: e.target.value, pana: pana || e.target.value })}
-              className="w-auto"
+              className="w-auto cursor-pointer"
             />
           </div>
           <div className="flex flex-col gap-1">
@@ -120,8 +131,9 @@ export function PeriodPicker({
               id="pp-pana"
               type="date"
               value={pana}
+              onClick={openPicker}
               onChange={(e) => go({ de: de || e.target.value, pana: e.target.value })}
-              className="w-auto"
+              className="w-auto cursor-pointer"
             />
           </div>
         </div>
