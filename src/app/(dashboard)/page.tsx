@@ -9,16 +9,28 @@ import {
   type ExpiringFilter,
   type ExpiringView,
 } from '@/db/repo/policies';
-import { todayInBucharest } from '@/lib/dates';
+import { todayInBucharest, toIsoDate, isRealCalDate } from '@/lib/dates';
 import { getSuppressedSet } from '@/db/repo/orgs';
 import { ExpiringFilters } from '@/components/ExpiringFilters';
 import { ExpiringTable } from '@/components/ExpiringTable';
+import { PeriodPicker } from '@/components/PeriodPicker';
 import { cn } from '@/lib/utils';
 
 type SearchParams = { [key: string]: string | string[] | undefined };
 
 function first(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v;
+}
+
+// A date query param is trusted only if it's a real YYYY-MM-DD; anything else
+// (typo, stale bookmark, bot probe) is dropped so it can't reach the date column
+// and throw an unhandled 500.
+function validDate(v: string | undefined): string | undefined {
+  if (!v) return undefined;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return undefined;
+  const cand = { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) };
+  return isRealCalDate(cand) ? v : undefined;
 }
 
 const VIEWS: { key: ExpiringView; label: string }[] = [
@@ -43,14 +55,13 @@ export default async function ExpiringSoonPage({
   const params = await searchParams;
   const ctx = await requireOrg();
   const db = getPooledDb();
-  const withinDaysRaw = Number(first(params.zile) ?? '30');
   const view = (VIEWS.find((v) => v.key === first(params.vedere))?.key ?? 'programate') as ExpiringView;
   const filter: ExpiringFilter = {
-    withinDays: Number.isFinite(withinDaysRaw) && withinDaysRaw > 0 ? Math.min(withinDaysRaw, 365) : 30,
     view,
+    from: validDate(first(params.de)),
+    to: validDate(first(params.pana)),
     type: first(params.tip) || undefined,
     insurer: first(params.asigurator) || undefined,
-    month: first(params.luna) || undefined,
     phoneStatus: (['valid', 'suspect', 'missing'] as const).find((s) => s === first(params.telefon)),
     q: first(params.cauta) || undefined,
   };
@@ -105,6 +116,9 @@ export default async function ExpiringSoonPage({
         })}
       </div>
 
+      {view !== 'expirate' && (
+        <PeriodPicker current={current} view={view} today={toIsoDate(today)} />
+      )}
       <ExpiringFilters options={options} current={current} />
       <p className="text-muted-foreground text-sm">
         {total > EXPIRING_PAGE_LIMIT

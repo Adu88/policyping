@@ -19,14 +19,7 @@ import {
 // for "no filter" and is stripped from the query string.
 const ALL = 'all';
 
-type Values = {
-  zile: string;
-  tip: string;
-  asigurator: string;
-  luna: string;
-  telefon: string;
-  cauta: string;
-};
+type Values = { tip: string; asigurator: string; telefon: string; cauta: string };
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -45,26 +38,23 @@ export function ExpiringFilters({
   current: Record<string, string>;
 }) {
   const router = useRouter();
-  const [zile, setZile] = useState(current.zile || '30');
   const [tip, setTip] = useState(current.tip || ALL);
   const [asigurator, setAsigurator] = useState(current.asigurator || ALL);
-  const [luna, setLuna] = useState(current.luna || '');
   const [telefon, setTelefon] = useState(current.telefon || ALL);
   const [cauta, setCauta] = useState(current.cauta || '');
-  // The active tab lives in `vedere`; preserve it on every filter navigation.
-  const vedere = current.vedere || '';
-  // The "Fereastră" (next-N-days) window is meaningless on the Expirate tab, which
-  // shows everything already past — hide it there so changing it isn't a silent no-op.
-  const showWindow = vedere !== 'expirate';
+
+  // Params this component doesn't own but must carry through: the active tab and
+  // the period range (owned by PeriodPicker).
+  const preserved: [string, string][] = (['vedere', 'de', 'pana'] as const)
+    .map((k) => [k, current[k] || ''] as [string, string])
+    .filter(([, v]) => v);
 
   function apply(next: Partial<Values>) {
-    const v: Values = { zile, tip, asigurator, luna, telefon, cauta, ...next };
+    const v: Values = { tip, asigurator, telefon, cauta, ...next };
     const p = new URLSearchParams();
-    if (vedere) p.set('vedere', vedere);
-    if (v.zile) p.set('zile', v.zile);
+    for (const [k, val] of preserved) p.set(k, val);
     if (v.tip !== ALL) p.set('tip', v.tip);
     if (v.asigurator !== ALL) p.set('asigurator', v.asigurator);
-    if (v.luna) p.set('luna', v.luna);
     if (v.telefon !== ALL) p.set('telefon', v.telefon);
     if (v.cauta.trim()) p.set('cauta', v.cauta.trim());
     const qs = p.toString();
@@ -89,22 +79,7 @@ export function ExpiringFilters({
     <Card>
       <CardContent>
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-            {showWindow && (
-              <Field label="Fereastră">
-                <Select value={zile} onValueChange={(v) => { setZile(v); apply({ zile: v }); }}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="7">7 zile</SelectItem>
-                    <SelectItem value="30">30 de zile</SelectItem>
-                    <SelectItem value="60">60 de zile</SelectItem>
-                    <SelectItem value="90">90 de zile</SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-            )}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Field label="Tip">
               <Select value={tip} onValueChange={(v) => { setTip(v); apply({ tip: v }); }}>
                 <SelectTrigger className="w-full">
@@ -134,13 +109,6 @@ export function ExpiringFilters({
                   ))}
                 </SelectContent>
               </Select>
-            </Field>
-            <Field label="Luna expirării">
-              <Input
-                type="month"
-                value={luna}
-                onChange={(e) => { setLuna(e.target.value); apply({ luna: e.target.value }); }}
-              />
             </Field>
             <Field label="Status telefon">
               <Select value={telefon} onValueChange={(v) => { setTelefon(v); apply({ telefon: v }); }}>

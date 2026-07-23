@@ -73,6 +73,19 @@ describe('expiring views + renewal stats', () => {
     expect(contacted.lastReminderStatus).toBe('delivered');
   });
 
+  it('view=programate with a from/to range filters by the SEND date, not expiry', async () => {
+    // P1 (RCA-100) has a pending reminder scheduled 2026-07-19.
+    const onSendDay = await listExpiringPolicies(
+      orgId, today, { from: '2026-07-19', to: '2026-07-19', view: 'programate' }, db,
+    );
+    expect(onSendDay.rows.map((r) => r.serie)).toEqual(['RCA-100']);
+    // A day with no scheduled sends yields nothing, even though policies exist in-window.
+    const emptyDay = await listExpiringPolicies(
+      orgId, today, { from: '2026-07-20', to: '2026-07-20', view: 'programate' }, db,
+    );
+    expect(emptyDay.rows).toHaveLength(0);
+  });
+
   it('view=probleme returns in-window policies with no phone or a failed message', async () => {
     const { rows } = await listExpiringPolicies(orgId, today, { withinDays: 30, view: 'probleme' }, db);
     expect(rows.map((r) => r.serie).sort()).toEqual(['RCA-103', 'RCA-106']);
@@ -97,5 +110,33 @@ describe('expiring views + renewal stats', () => {
     expect(stats.pct).toBe(67); // round(2/3 * 100)
     expect(stats.pendingConfirm).toBe(1);
     expect(stats.recent).toHaveLength(2);
+  });
+});
+
+describe('programate surfaces overdue-unsent reminders', () => {
+  let db: Db;
+  let end: () => Promise<void>;
+  let orgId: string;
+
+  beforeAll(async () => {
+    ({ db, end } = testDb());
+    orgId = await seedOrg(db, 'Org Overdue');
+    const cl = await seedClient(db, orgId, 'RESTANT CLIENT', {
+      phone: { e164: '+40721999888', status: 'valid' },
+    });
+    const pol = await seedPolicyFor(db, orgId, cl, { serie: 'OVD-1', expiry: '2026-08-20', plate: 'AG999OVD' });
+    // A pending reminder whose send date is already in the past (e.g. cron outage).
+    await seedReminderFor(db, orgId, pol, { scheduledFor: '2026-07-10', expirySnapshot: '2026-08-20', status: 'pending' });
+  });
+
+  afterAll(async () => {
+    await end();
+  });
+
+  it('includes an overdue pending reminder even in a forward-only window', async () => {
+    const { rows } = await listExpiringPolicies(
+      orgId, today, { from: '2026-07-19', to: '2026-07-25', view: 'programate' }, db,
+    );
+    expect(rows.map((r) => r.serie)).toContain('OVD-1');
   });
 });

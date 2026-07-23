@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { Db } from '../client';
 import { addDays, todayInBucharest, toIsoDate, type CalDate } from '../../lib/dates';
 import { normalizeText } from '../../lib/normalize';
@@ -164,7 +164,12 @@ export async function updatePolicyExpiry(
 export type ExpiringView = 'programate' | 'contactate' | 'probleme' | 'expirate';
 
 export type ExpiringFilter = {
-  withinDays: number;
+  /** Legacy relative window (today..today+N). Used only when from/to are absent. */
+  withinDays?: number;
+  /** Explicit date range (ISO). On the Programate tab it filters the SEND date
+   * (reminder scheduled_for); on the other tabs it filters the expiry date. */
+  from?: string;
+  to?: string;
   view?: ExpiringView;
   type?: string;
   insurer?: string;
@@ -173,6 +178,58 @@ export type ExpiringFilter = {
   phoneStatus?: 'valid' | 'suspect' | 'missing';
   q?: string;
 };
+
+// Resolve the effective [from,to] window: explicit range wins, else the legacy
+// withinDays horizon, else unbounded.
+function effectiveRange(filter: ExpiringFilter, today: CalDate): { from?: string; to?: string } {
+  if (filter.from != null || filter.to != null) return { from: filter.from, to: filter.to };
+  if (filter.withinDays != null) {
+    return { from: toIsoDate(today), to: toIsoDate(addDays(today, filter.withinDays)) };
+  }
+  return {};
+}
+
+// "Has a queued reminder whose SEND date falls in [from,to]" — the Programate axis.
+// Overdue-but-unsent reminders (scheduled in the past, still pending) are always
+// included: they're the most urgent "to send" and must never hide behind a
+// forward window.
+function pendingInRange(todayIso: string, from?: string, to?: string): SQL {
+  const window: SQL[] = [];
+  if (from) window.push(sql`rp.scheduled_for >= ${from}`);
+  if (to) window.push(sql`rp.scheduled_for <= ${to}`);
+  const dateClause = window.length
+    ? sql`((${sql.join(window, sql.raw(' AND '))}) OR rp.scheduled_for < ${todayIso})`
+    : sql`true`;
+  return sql`EXISTS (SELECT 1 FROM reminders rp WHERE rp.org_id = p.org_id AND rp.policy_id = p.id AND rp.status IN ('pending', 'claimed') AND ${dateClause})`;
+}
+
+// The predicate that DEFINES each tab. Shared by listExpiringPolicies (row filter)
+// and countExpiringViews (tab counters) so a row and its counter can never disagree.
+// Requires the policies table aliased `p` and the best-phone lateral aliased `ph`.
+function viewConditions(
+  view: ExpiringView | undefined,
+  todayIso: string,
+  range: { from?: string; to?: string },
+): SQL[] {
+  const expiryRange: SQL[] = [];
+  if (range.from) expiryRange.push(sql`p.expiry_date >= ${range.from}`);
+  if (range.to) expiryRange.push(sql`p.expiry_date <= ${range.to}`);
+
+  switch (view) {
+    case 'expirate':
+      return [sql`p.expiry_date < ${todayIso}`];
+    case 'programate':
+      // Send-date axis: reachable, and has a queued reminder inside the period.
+      return [sql`p.expiry_date >= ${todayIso}`, sql`NOT ${IS_PROBLEM}`, pendingInRange(todayIso, range.from, range.to)];
+    case 'probleme':
+      return [IS_PROBLEM, sql`p.expiry_date >= ${todayIso}`, ...expiryRange];
+    case 'contactate':
+      return [sql`NOT ${IS_PROBLEM}`, sql`NOT ${HAS_PENDING_REMINDER}`, sql`p.expiry_date >= ${todayIso}`, ...expiryRange];
+    default:
+      // Legacy (no view): all active policies with expiry in the range.
+      return expiryRange;
+  }
+}
 
 export type ExpiringPolicyRow = {
   policyId: string;
@@ -207,16 +264,12 @@ export async function listExpiringPolicies(
   db: Db,
 ): Promise<ExpiringResult> {
   const todayIso = toIsoDate(today);
-  const horizonIso = toIsoDate(addDays(today, filter.withinDays));
-  const conditions = [sql`p.org_id = ${orgId}`, sql`p.status = 'active'`];
-  if (filter.view === 'expirate') {
-    conditions.push(sql`p.expiry_date < ${todayIso}`);
-  } else {
-    conditions.push(sql`p.expiry_date >= ${todayIso}`, sql`p.expiry_date <= ${horizonIso}`);
-    if (filter.view === 'probleme') conditions.push(IS_PROBLEM);
-    else if (filter.view === 'programate') conditions.push(sql`NOT ${IS_PROBLEM}`, HAS_PENDING_REMINDER);
-    else if (filter.view === 'contactate') conditions.push(sql`NOT ${IS_PROBLEM}`, sql`NOT ${HAS_PENDING_REMINDER}`);
-  }
+  const range = effectiveRange(filter, today);
+  const conditions = [
+    sql`p.org_id = ${orgId}`,
+    sql`p.status = 'active'`,
+    ...viewConditions(filter.view, todayIso, range),
+  ];
   if (filter.type) conditions.push(sql`p.type = ${filter.type}`);
   if (filter.insurer) conditions.push(sql`p.insurer = ${filter.insurer}`);
   if (filter.month) conditions.push(sql`to_char(p.expiry_date, 'YYYY-MM') = ${filter.month}`);
@@ -307,9 +360,10 @@ export async function listExpiringPolicies(
 export type ExpiringViewCounts = { programate: number; contactate: number; probleme: number; expirate: number };
 
 /**
- * Counts for the three tab labels in one query. Applies the same field filters
- * (type/insurer/month/phone/q) as the list, but classifies every matching policy
- * into exactly one bucket — so the tab totals always add up to what the tabs show.
+ * Counts for the four tab labels in one query. Applies the same field filters
+ * (type/insurer/month/phone/q) in the outer WHERE, then counts each bucket with
+ * the EXACT predicate its list view uses (viewConditions) — so a tab counter can
+ * never disagree with the rows that tab shows.
  */
 export async function countExpiringViews(
   orgId: string,
@@ -318,7 +372,8 @@ export async function countExpiringViews(
   db: Db,
 ): Promise<ExpiringViewCounts> {
   const todayIso = toIsoDate(today);
-  const horizonIso = toIsoDate(addDays(today, filter.withinDays));
+  const range = effectiveRange(filter, today);
+  // Shared field filters (not the view predicate) go in the outer WHERE.
   const conditions = [sql`p.org_id = ${orgId}`, sql`p.status = 'active'`];
   if (filter.type) conditions.push(sql`p.type = ${filter.type}`);
   if (filter.insurer) conditions.push(sql`p.insurer = ${filter.insurer}`);
@@ -333,33 +388,26 @@ export async function countExpiringViews(
     );
   }
   const where = sql.join(conditions, sql.raw(' AND '));
+  // Each bucket uses the SAME predicate as its list view (viewConditions) — no drift.
+  const bucket = (v: ExpiringView) => sql.join(viewConditions(v, todayIso, range), sql.raw(' AND '));
   const result = await db.execute(sql`
     SELECT
-      count(*) FILTER (WHERE bucket = 'programate')::int AS programate,
-      count(*) FILTER (WHERE bucket = 'contactate')::int AS contactate,
-      count(*) FILTER (WHERE bucket = 'probleme')::int   AS probleme,
-      count(*) FILTER (WHERE bucket = 'expirate')::int   AS expirate
-    FROM (
-      SELECT CASE
-        WHEN p.expiry_date < ${todayIso} THEN 'expirate'
-        WHEN p.expiry_date <= ${horizonIso} AND ${IS_PROBLEM} THEN 'probleme'
-        WHEN p.expiry_date <= ${horizonIso} AND ${HAS_PENDING_REMINDER} THEN 'programate'
-        WHEN p.expiry_date <= ${horizonIso} THEN 'contactate'
-        ELSE 'other'
-      END AS bucket
-      FROM policies p
-      JOIN clients c ON c.id = p.client_id AND c.org_id = p.org_id
-      LEFT JOIN vehicles v ON v.id = p.vehicle_id AND v.org_id = p.org_id
-      LEFT JOIN LATERAL (
-        SELECT cp.e164, cp.status
-        FROM client_phones l
-        JOIN contact_phones cp ON cp.id = l.phone_id AND cp.org_id = p.org_id
-        WHERE l.client_id = c.id
-        ORDER BY (cp.status = 'valid') DESC, cp.e164
-        LIMIT 1
-      ) ph ON true
-      WHERE ${where}
-    ) t
+      count(*) FILTER (WHERE ${bucket('programate')})::int AS programate,
+      count(*) FILTER (WHERE ${bucket('contactate')})::int AS contactate,
+      count(*) FILTER (WHERE ${bucket('probleme')})::int   AS probleme,
+      count(*) FILTER (WHERE ${bucket('expirate')})::int   AS expirate
+    FROM policies p
+    JOIN clients c ON c.id = p.client_id AND c.org_id = p.org_id
+    LEFT JOIN vehicles v ON v.id = p.vehicle_id AND v.org_id = p.org_id
+    LEFT JOIN LATERAL (
+      SELECT cp.e164, cp.status
+      FROM client_phones l
+      JOIN contact_phones cp ON cp.id = l.phone_id AND cp.org_id = p.org_id
+      WHERE l.client_id = c.id
+      ORDER BY (cp.status = 'valid') DESC, cp.e164
+      LIMIT 1
+    ) ph ON true
+    WHERE ${where}
   `);
   const row = Array.from(result as Iterable<Record<string, unknown>>)[0];
   return {
