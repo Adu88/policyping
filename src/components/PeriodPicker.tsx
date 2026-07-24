@@ -22,17 +22,38 @@ type Shortcut = { key: string; label: string; from: string; to: string };
 
 // Absolute date ranges computed from the SERVER's Bucharest "today" (passed in),
 // not the browser clock — so the chips line up with the server-side cutoffs.
-function shortcuts(todayIso: string): Shortcut[] {
+// Programate/Probleme look FORWARD (send/expiry are upcoming); Contactate looks
+// BACKWARD (contact dates are in the past).
+function shortcuts(todayIso: string, view: ExpiringView): Shortcut[] {
   const [y, mo, d] = todayIso.split('-').map(Number);
   const today = new Date(y, mo - 1, d); // local midnight of the server's calendar day
   const dow = today.getDay(); // 0=Sun … 6=Sat
+  const thisMonday = addDays(today, -((dow + 6) % 7)); // Monday of the current week
+
+  if (view === 'contactate') {
+    const yesterday = addDays(today, -1);
+    const lastMonday = addDays(thisMonday, -7);
+    const lastSunday = addDays(thisMonday, -1);
+    const firstThisMonth = new Date(y, mo - 1, 1);
+    const firstLastMonth = new Date(y, mo - 2, 1);
+    const lastLastMonth = new Date(y, mo - 1, 0);
+    return [
+      { key: 'azi', label: 'Azi', from: iso(today), to: iso(today) },
+      { key: 'ieri', label: 'Ieri', from: iso(yesterday), to: iso(yesterday) },
+      { key: 'sapt', label: 'Săptămâna asta', from: iso(thisMonday), to: iso(today) },
+      { key: 'saptt', label: 'Săptămâna trecută', from: iso(lastMonday), to: iso(lastSunday) },
+      { key: 'luna', label: 'Luna asta', from: iso(firstThisMonth), to: iso(today) },
+      { key: 'lunat', label: 'Luna trecută', from: iso(firstLastMonth), to: iso(lastLastMonth) },
+    ];
+  }
+
   const thisSunday = addDays(today, (7 - dow) % 7);
   const daysToNextMon = ((1 - dow + 7) % 7) || 7;
   const nextMonday = addDays(today, daysToNextMon);
   const nextSunday = addDays(nextMonday, 6);
-  const endThisMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0);
-  const firstNextMonth = new Date(today.getFullYear(), today.getMonth() + 1, 1);
-  const endNextMonth = new Date(today.getFullYear(), today.getMonth() + 2, 0);
+  const endThisMonth = new Date(y, mo, 0);
+  const firstNextMonth = new Date(y, mo, 1);
+  const endNextMonth = new Date(y, mo + 1, 0);
   const tomorrow = addDays(today, 1);
   return [
     { key: 'maine', label: 'Mâine', from: iso(tomorrow), to: iso(tomorrow) },
@@ -55,7 +76,7 @@ export function PeriodPicker({
   const { navigate } = useNav();
   const de = current.de || '';
   const pana = current.pana || '';
-  const scs = shortcuts(today);
+  const scs = shortcuts(today, view);
   const active =
     !de && !pana ? 'toate' : (scs.find((s) => s.from === de && s.to === pana)?.key ?? 'custom');
 
@@ -82,7 +103,12 @@ export function PeriodPicker({
     }
   };
 
-  const label = view === 'programate' ? 'Când se trimit mesajele' : 'Când expiră polițele';
+  const label =
+    view === 'programate'
+      ? 'Când se trimit mesajele'
+      : view === 'contactate'
+        ? 'Când au fost contactați'
+        : 'Când expiră polițele';
 
   return (
     <Card>

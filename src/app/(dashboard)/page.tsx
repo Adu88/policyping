@@ -41,7 +41,7 @@ const VIEWS: { key: ExpiringView; label: string }[] = [
 
 const EMPTY_MSG: Record<ExpiringView, string> = {
   programate: 'Nicio poliță programată pentru trimitere în fereastra selectată.',
-  contactate: 'Nicio poliță contactată încă în fereastra selectată.',
+  contactate: 'Niciun client contactat în perioada selectată.',
   probleme: 'Nicio poliță cu probleme de contact (telefon lipsă sau mesaj eșuat).',
   expirate: 'Nicio poliță expirată.',
 };

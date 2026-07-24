@@ -64,13 +64,21 @@ describe('expiring views + renewal stats', () => {
     expect(rows.map((r) => r.serie)).toEqual(['RCA-100']);
   });
 
-  it('view=contactate returns reachable in-window policies with nothing pending', async () => {
-    const { rows } = await listExpiringPolicies(orgId, today, { withinDays: 30, view: 'contactate' }, db);
-    // RCA-103 (no phone) and RCA-106 (failed) are reachability problems, not contactate.
-    expect(rows.map((r) => r.serie)).toEqual(['RCA-101']);
-    const contacted = rows[0];
-    expect(contacted.nextReminderDate).toBeNull();
-    expect(contacted.lastReminderStatus).toBe('delivered');
+  it('view=contactate is a contact log by send date (accumulates, ignores expiry)', async () => {
+    // Unbounded: everyone ever messaged. Only RCA-101 has a delivered SMS.
+    const all = await listExpiringPolicies(orgId, today, { view: 'contactate' }, db);
+    expect(all.rows.map((r) => r.serie)).toEqual(['RCA-101']);
+    expect(all.rows[0].lastReminderStatus).toBe('delivered');
+    // Filtered to the actual send date (2026-07-11) → present.
+    const onDay = await listExpiringPolicies(
+      orgId, today, { view: 'contactate', from: '2026-07-11', to: '2026-07-11' }, db,
+    );
+    expect(onDay.rows.map((r) => r.serie)).toEqual(['RCA-101']);
+    // A different day → empty, even though the contacted policy still exists.
+    const otherDay = await listExpiringPolicies(
+      orgId, today, { view: 'contactate', from: '2026-07-12', to: '2026-07-12' }, db,
+    );
+    expect(otherDay.rows).toHaveLength(0);
   });
 
   it('view=programate with a from/to range filters by the SEND date, not expiry', async () => {
@@ -98,8 +106,8 @@ describe('expiring views + renewal stats', () => {
     expect(rows.map((r) => r.serie)).toEqual(['RCA-102']);
   });
 
-  it('countExpiringViews partitions policies across the three tabs', async () => {
-    const counts = await countExpiringViews(orgId, today, { withinDays: 30 }, db);
+  it('countExpiringViews returns per-tab counts (contactate is the unbounded log)', async () => {
+    const counts = await countExpiringViews(orgId, today, {}, db);
     expect(counts).toEqual({ programate: 1, contactate: 1, probleme: 2, expirate: 1 });
   });
 

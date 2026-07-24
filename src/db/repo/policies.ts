@@ -6,12 +6,6 @@ import { policies, reminders, vehicles } from '../schema';
 
 export type PolicyStatus = 'active' | 'renewed' | 'expired' | 'cancelled' | 'sold' | 'muted';
 
-// Single source of truth for "this policy still has an unsent reminder". Shared by
-// listExpiringPolicies (view filter) and countExpiringViews (tab counts) so the
-// tab totals and the listed rows can never drift apart. Assumes the policies table
-// is aliased `p` in the enclosing query.
-const HAS_PENDING_REMINDER = sql`EXISTS (SELECT 1 FROM reminders rp WHERE rp.org_id = p.org_id AND rp.policy_id = p.id AND rp.status IN ('pending', 'claimed'))`;
-
 const HAS_FAILED_REMINDER = sql`EXISTS (SELECT 1 FROM reminders rf WHERE rf.org_id = p.org_id AND rf.policy_id = p.id AND rf.status IN ('failed', 'failed_expired'))`;
 
 // A policy the system cannot reach: no valid phone at all, or a message that
@@ -155,8 +149,9 @@ export async function updatePolicyExpiry(
 
 /**
  * Which slice of the expiring window to show. MECE by design so nothing hides:
- * - 'programate': in-window, reachable, still has a pending/claimed reminder
- * - 'contactate': in-window, reachable, nothing left pending (sent/delivered/skipped)
+ * - 'programate': reachable, has a pending/claimed reminder due in the window (send date)
+ * - 'contactate': LOG of policies we've messaged, filtered by the CONTACT date
+ *                 (sent_at); accumulates and may overlap the other tabs
  * - 'probleme':   in-window but unreachable — no phone, or a failed message
  * - 'expirate':   expiry date already in the past (still 'active' = not renewed)
  * Omitted = legacy behaviour (all active in-window policies), kept for callers/tests.
@@ -203,6 +198,16 @@ function pendingInRange(todayIso: string, from?: string, to?: string): SQL {
   return sql`EXISTS (SELECT 1 FROM reminders rp WHERE rp.org_id = p.org_id AND rp.policy_id = p.id AND rp.status IN ('pending', 'claimed') AND ${dateClause})`;
 }
 
+// "Was contacted (a message actually went out) within [from,to]" — the Contactate
+// LOG axis: filters on the real send date (sent_at), independent of expiry, so
+// contacted policies accumulate and don't drop out when they later expire.
+function contactedInRange(from?: string, to?: string): SQL {
+  const parts: SQL[] = [sql`rc.status IN ('sent', 'delivered')`, sql`rc.sent_at IS NOT NULL`];
+  if (from) parts.push(sql`rc.sent_at::date >= ${from}`);
+  if (to) parts.push(sql`rc.sent_at::date <= ${to}`);
+  return sql`EXISTS (SELECT 1 FROM reminders rc WHERE rc.org_id = p.org_id AND rc.policy_id = p.id AND ${sql.join(parts, sql.raw(' AND '))})`;
+}
+
 // The predicate that DEFINES each tab. Shared by listExpiringPolicies (row filter)
 // and countExpiringViews (tab counters) so a row and its counter can never disagree.
 // Requires the policies table aliased `p` and the best-phone lateral aliased `ph`.
@@ -224,7 +229,8 @@ function viewConditions(
     case 'probleme':
       return [IS_PROBLEM, sql`p.expiry_date >= ${todayIso}`, ...expiryRange];
     case 'contactate':
-      return [sql`NOT ${IS_PROBLEM}`, sql`NOT ${HAS_PENDING_REMINDER}`, sql`p.expiry_date >= ${todayIso}`, ...expiryRange];
+      // Contact-date axis + no expiry gate: a log of everyone we've messaged.
+      return [contactedInRange(range.from, range.to)];
     default:
       // Legacy (no view): all active policies with expiry in the range.
       return expiryRange;
