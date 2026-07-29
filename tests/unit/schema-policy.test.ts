@@ -26,6 +26,8 @@ describe('policy-side tables match the contract', () => {
       'insurer',
       'issue_date',
       'org_id',
+      'outcome_recorded_at',
+      'renewal_outcome',
       'serie',
       'source_import_id',
       'start_date',

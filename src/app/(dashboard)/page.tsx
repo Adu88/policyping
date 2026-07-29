@@ -14,6 +14,7 @@ import { ExpiringFilters } from '@/components/ExpiringFilters';
 import { ExpiringTable } from '@/components/ExpiringTable';
 import { PeriodPicker } from '@/components/PeriodPicker';
 import { ViewTabs } from '@/components/ViewTabs';
+import { markRenewalOutcome } from './actions';
 
 type SearchParams = { [key: string]: string | string[] | undefined };
 
@@ -95,7 +96,12 @@ export default async function ExpiringSoonPage({
           ? `Primele ${EXPIRING_PAGE_LIMIT} din ${total} polițe — rafinați filtrele.`
           : `${total} ${total === 1 ? 'poliță găsită' : 'polițe găsite'}`}
       </p>
-      <ExpiringTable rows={rows} suppressed={suppressed} emptyMessage={EMPTY_MSG[view]} />
+      <ExpiringTable
+        rows={rows}
+        suppressed={suppressed}
+        emptyMessage={EMPTY_MSG[view]}
+        outcomeAction={markRenewalOutcome}
+      />
     </div>
   );
 }

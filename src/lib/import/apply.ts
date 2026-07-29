@@ -70,7 +70,10 @@ return db.transaction(async (tx) => {
       orgId, clientId, vehicleId, serie: p.row.serie, insurer: p.row.insurer,
       type: p.row.type, subtype: p.row.subtype, issueDate: toIsoDate(p.row.issueDate),
       startDate: toIsoDate(p.row.start), expiryDate: toIsoDate(p.row.end),
-      status: p.row.renewed ? 'renewed' : 'active', sourceImportId: importRunId,
+      status: p.row.renewed ? 'renewed' : 'active',
+      renewalOutcome: p.row.renewed ? 'renewed' : null,
+      outcomeRecordedAt: p.row.renewed ? sql`now()` : null,
+      sourceImportId: importRunId,
     }).returning({ id: policies.id });
     policyIdByRowIndex.set(p.row.rowIndex, pol.id);
 
@@ -131,7 +134,7 @@ return db.transaction(async (tx) => {
   for (const r of plan.renewalsAuto) {
     const oldId = r.oldPolicyId ?? (r.oldRowIndex != null ? policyIdByRowIndex.get(r.oldRowIndex) : undefined);
     if (!oldId) continue;
-    await tx.update(policies).set({ status: 'renewed' }).where(and(eq(policies.orgId, orgId), eq(policies.id, oldId)));
+    await tx.update(policies).set({ status: 'renewed', renewalOutcome: 'renewed', outcomeRecordedAt: sql`now()` }).where(and(eq(policies.orgId, orgId), eq(policies.id, oldId)));
     const cancelled = await tx.update(reminders).set({ status: 'cancelled' })
       .where(and(eq(reminders.orgId, orgId), eq(reminders.policyId, oldId), eq(reminders.status, 'pending')))
       .returning({ id: reminders.id });

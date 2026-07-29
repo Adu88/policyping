@@ -257,6 +257,8 @@ export type ExpiringPolicyRow = {
    * the Memento column in the "Contactate" view where there is no pending reminder. */
   lastReminderDate: string | null;
   lastReminderStatus: string | null;
+  /** Manually- or import-recorded renewal outcome; null = not resolved yet. */
+  renewalOutcome: 'renewed' | 'lost' | null;
 };
 
 export const EXPIRING_PAGE_LIMIT = 500;
@@ -308,7 +310,8 @@ export async function listExpiringPolicies(
            v.plate, v.vin,
            ph.e164 AS phone_e164, ph.status AS phone_status, coalesce(ph.opted_out, false) AS opted_out,
            nr.scheduled_for::text AS next_reminder_date, nr.status AS next_reminder_status,
-           lc.d::text AS last_reminder_date, lc.status AS last_reminder_status
+           lc.d::text AS last_reminder_date, lc.status AS last_reminder_status,
+           p.renewal_outcome AS renewal_outcome
     FROM policies p
     JOIN clients c ON c.id = p.client_id AND c.org_id = p.org_id
     LEFT JOIN vehicles v ON v.id = p.vehicle_id AND v.org_id = p.org_id
@@ -359,6 +362,7 @@ export async function listExpiringPolicies(
     nextReminderStatus: (r.next_reminder_status as string | null) ?? null,
     lastReminderDate: (r.last_reminder_date as string | null) ?? null,
     lastReminderStatus: (r.last_reminder_status as string | null) ?? null,
+    renewalOutcome: (r.renewal_outcome as 'renewed' | 'lost' | null) ?? null,
   }));
   return { rows, total };
 }
@@ -443,10 +447,62 @@ export async function setPolicyStatus(
 orgId: string, db: Db, policyId: string, status: 'renewed' | 'cancelled' | 'sold' | 'muted',
 ): Promise<void> {
 await db.transaction(async (tx) => {
-  await tx.update(policies).set({ status }).where(and(eq(policies.orgId, orgId), eq(policies.id, policyId)));
+  // Keep the renewal-outcome field in lockstep with a 'renewed' status so the
+  // import/worklist paths and the manual button share one source of truth.
+  const patch =
+    status === 'renewed'
+      ? { status, renewalOutcome: 'renewed' as const, outcomeRecordedAt: sql`now()` }
+      : { status };
+  await tx.update(policies).set(patch).where(and(eq(policies.orgId, orgId), eq(policies.id, policyId)));
   await tx.update(reminders).set({ status: 'cancelled' })
     .where(and(eq(reminders.orgId, orgId), eq(reminders.policyId, policyId), eq(reminders.status, 'pending')));
 });
+}
+
+/**
+ * Manually record whether a policy's expiry ended in a renewal with us or a loss —
+ * or clear a mistaken mark (outcome = null). This is the authoritative renewal
+ * signal: the renewed policy won't re-enter the "expiring soon" export for ~11
+ * months, so we can't infer it from imports in time.
+ * Status and outcome always move together so the two can never disagree regardless
+ * of click order:
+ * - 'renewed' → status 'renewed' (leaves the active lists, lands in Reînnoiri).
+ * - 'lost'    → status 'active' (stays visible for win-back), outcome 'lost'.
+ * - null      → status 'active', outcome cleared (undo a misclick).
+ * Setting an outcome cancels pending reminders (stop nagging a resolved client);
+ * clearing does NOT resurrect them — the next weekly import regenerates reminders
+ * for the now-active policy. Org-scoped: a policyId from another tenant is a no-op.
+ */
+export async function setRenewalOutcome(
+  orgId: string,
+  db: Db,
+  policyId: string,
+  outcome: 'renewed' | 'lost' | null,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const patch =
+      outcome === 'renewed'
+        ? { status: 'renewed' as const, renewalOutcome: 'renewed' as const, outcomeRecordedAt: sql`now()` }
+        : outcome === 'lost'
+          ? { status: 'active' as const, renewalOutcome: 'lost' as const, outcomeRecordedAt: sql`now()` }
+          : { status: 'active' as const, renewalOutcome: null, outcomeRecordedAt: null };
+    await tx
+      .update(policies)
+      .set(patch)
+      .where(and(eq(policies.orgId, orgId), eq(policies.id, policyId)));
+    if (outcome !== null) {
+      await tx
+        .update(reminders)
+        .set({ status: 'cancelled' })
+        .where(
+          and(
+            eq(reminders.orgId, orgId),
+            eq(reminders.policyId, policyId),
+            eq(reminders.status, 'pending'),
+          ),
+        );
+    }
+  });
 }
 
 export type RenewalRow = {
@@ -462,25 +518,45 @@ export type RenewalRow = {
 export type RenewalStats = {
   totalClients: number;
   /** Distinct clients who have at least one renewed policy (explicit "Reinoit de"
-   * marker OR auto-detected same-vehicle renewal). */
+   * marker, auto-detected same-vehicle renewal, OR the manual "Reînnoit" button). */
   recurringClients: number;
   pct: number; // recurringClients / totalClients, 0..100
+  /** Distinct clients marked "Pierdut" (lost) who are not also recurring. */
+  lostClients: number;
   /** Open "possible renewal" worklist items awaiting human confirmation. */
   pendingConfirm: number;
+  /** Active policies already past expiry with no outcome recorded yet — the
+   * "did they renew?" queue the agent should resolve. 0 when today is unknown. */
+  pendingOutcome: number;
   recent: RenewalRow[];
 };
 
-export async function getRenewalStats(orgId: string, db: Db): Promise<RenewalStats> {
+export async function getRenewalStats(
+  orgId: string,
+  db: Db,
+  todayIso?: string,
+): Promise<RenewalStats> {
+  // A renewal is recorded on either field; treat them as one set everywhere.
+  const isRenewed = sql`(renewal_outcome = 'renewed' OR status = 'renewed')`;
+  const pendingClause = todayIso
+    ? sql`(SELECT count(*)::int FROM policies WHERE org_id = ${orgId} AND status = 'active' AND renewal_outcome IS NULL AND expiry_date < ${todayIso})`
+    : sql`0`;
   const aggRes = await db.execute(sql`
     SELECT
       (SELECT count(*)::int FROM clients WHERE org_id = ${orgId}) AS total_clients,
-      (SELECT count(DISTINCT client_id)::int FROM policies WHERE org_id = ${orgId} AND status = 'renewed') AS recurring_clients,
-      (SELECT count(*)::int FROM worklist_items WHERE org_id = ${orgId} AND kind = 'renewal_confirm' AND status = 'open') AS pending_confirm
+      (SELECT count(DISTINCT client_id)::int FROM policies WHERE org_id = ${orgId} AND ${isRenewed}) AS recurring_clients,
+      (SELECT count(DISTINCT p1.client_id)::int FROM policies p1 WHERE p1.org_id = ${orgId} AND p1.renewal_outcome = 'lost'
+         AND NOT EXISTS (SELECT 1 FROM policies p2 WHERE p2.org_id = ${orgId} AND p2.client_id = p1.client_id
+                           AND (p2.renewal_outcome = 'renewed' OR p2.status = 'renewed'))) AS lost_clients,
+      (SELECT count(*)::int FROM worklist_items WHERE org_id = ${orgId} AND kind = 'renewal_confirm' AND status = 'open') AS pending_confirm,
+      ${pendingClause} AS pending_outcome
   `);
   const agg = Array.from(aggRes as Iterable<Record<string, unknown>>)[0] ?? {};
   const totalClients = Number(agg.total_clients ?? 0);
   const recurringClients = Number(agg.recurring_clients ?? 0);
+  const lostClients = Number(agg.lost_clients ?? 0);
   const pendingConfirm = Number(agg.pending_confirm ?? 0);
+  const pendingOutcome = Number(agg.pending_outcome ?? 0);
   const pct = totalClients === 0 ? 0 : Math.round((recurringClients / totalClients) * 100);
 
   const listRes = await db.execute(sql`
@@ -489,7 +565,7 @@ export async function getRenewalStats(orgId: string, db: Db): Promise<RenewalSta
     FROM policies p
     JOIN clients c ON c.id = p.client_id AND c.org_id = p.org_id
     LEFT JOIN vehicles v ON v.id = p.vehicle_id AND v.org_id = p.org_id
-    WHERE p.org_id = ${orgId} AND p.status = 'renewed'
+    WHERE p.org_id = ${orgId} AND (p.status = 'renewed' OR p.renewal_outcome = 'renewed')
     ORDER BY p.expiry_date DESC, c.full_name ASC
     LIMIT 200
   `);
@@ -502,7 +578,7 @@ export async function getRenewalStats(orgId: string, db: Db): Promise<RenewalSta
     vin: (r.vin as string | null) ?? null,
     expiryDate: r.expiry_date as string,
   }));
-  return { totalClients, recurringClients, pct, pendingConfirm, recent };
+  return { totalClients, recurringClients, pct, lostClients, pendingConfirm, pendingOutcome, recent };
 }
 
 export async function countExpiringTomorrowWithoutPhone(orgId: string, db: Db): Promise<number> {

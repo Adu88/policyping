@@ -1,8 +1,10 @@
 import Link from 'next/link';
+import { Check, X } from 'lucide-react';
 import { formatRoDate } from '@/lib/format';
 import type { ExpiringPolicyRow } from '@/db/repo/policies';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { SubmitButton } from '@/components/SubmitButton';
 import {
   Table,
   TableBody,
@@ -11,6 +13,52 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+
+/** Server action that records (or clears) a policy's renewal outcome (injected so
+ * this presentational component stays free of server-only imports and testable). */
+type OutcomeAction = (policyId: string, outcome: 'renewed' | 'lost' | 'clear') => Promise<void>;
+
+// Per-row "did they renew with us?" control. A pending row shows the two one-click
+// actions; a "lost" row shows the badge plus a win-back (Reînnoit) and an undo
+// (Anulează → clears the mark). Each button is its own tiny server-action <form>,
+// so it works without any client JS beyond the spinner. Renewed rows leave the
+// active lists entirely (undo for those lives on the Reînnoiri page).
+function OutcomeCell({ row, action }: { row: ExpiringPolicyRow; action: OutcomeAction }) {
+  if (row.renewalOutcome === 'renewed') {
+    return (
+      <Badge variant="outline" className="border-green-300 text-green-700">
+        reînnoit
+      </Badge>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {row.renewalOutcome === 'lost' && (
+        <Badge variant="outline" className="border-red-300 text-red-700">
+          pierdut
+        </Badge>
+      )}
+      <form action={action.bind(null, row.policyId, 'renewed')}>
+        <SubmitButton size="sm" variant="outline">
+          <Check aria-hidden /> Reînnoit
+        </SubmitButton>
+      </form>
+      {row.renewalOutcome === 'lost' ? (
+        <form action={action.bind(null, row.policyId, 'clear')}>
+          <SubmitButton size="sm" variant="ghost" className="text-muted-foreground">
+            Anulează
+          </SubmitButton>
+        </form>
+      ) : (
+        <form action={action.bind(null, row.policyId, 'lost')}>
+          <SubmitButton size="sm" variant="ghost" className="text-muted-foreground">
+            <X aria-hidden /> Pierdut
+          </SubmitButton>
+        </form>
+      )}
+    </div>
+  );
+}
 
 const MEMENTO_LABEL: Record<string, string> = {
   sent: 'trimis',
@@ -68,10 +116,13 @@ export function ExpiringTable({
   rows,
   suppressed = new Set<string>(),
   emptyMessage = 'Nicio poliță nu expiră în fereastra selectată.',
+  outcomeAction,
 }: {
   rows: ExpiringPolicyRow[];
   suppressed?: ReadonlySet<string>;
   emptyMessage?: string;
+  /** When provided, renders a "Rezultat" column with Reînnoit / Pierdut actions. */
+  outcomeAction?: OutcomeAction;
 }) {
   if (rows.length === 0) {
     return (
@@ -92,6 +143,7 @@ export function ExpiringTable({
             <TableHead>Expiră la</TableHead>
             <TableHead>Telefon</TableHead>
             <TableHead>Memento</TableHead>
+            {outcomeAction && <TableHead>Rezultat</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -120,6 +172,11 @@ export function ExpiringTable({
                 <TableCell className="text-muted-foreground">
                   {mementoText(row, excluded)}
                 </TableCell>
+                {outcomeAction && (
+                  <TableCell>
+                    <OutcomeCell row={row} action={outcomeAction} />
+                  </TableCell>
+                )}
               </TableRow>
             );
           })}

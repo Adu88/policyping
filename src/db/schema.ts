@@ -160,6 +160,12 @@ export const policies = pgTable(
     })
       .notNull()
       .default('active'),
+    // Manually- or import-captured outcome of this policy's expiry event, kept
+    // separate from `status` so a renewal recorded by the agent is never lost
+    // to the ~11-month gap before the renewed policy re-enters the export.
+    // null = not yet resolved (pending).
+    renewalOutcome: text('renewal_outcome', { enum: ['renewed', 'lost'] }),
+    outcomeRecordedAt: timestamp('outcome_recorded_at', { withTimezone: true, mode: 'date' }),
     sourceImportId: uuid('source_import_id').references(() => importRuns.id, {
       onDelete: 'set null',
     }),

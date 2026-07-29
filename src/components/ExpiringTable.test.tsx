@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { ExpiringTable } from './ExpiringTable';
 import type { ExpiringPolicyRow } from '@/db/repo/policies';
@@ -12,9 +12,12 @@ function row(overrides: Partial<ExpiringPolicyRow> = {}): ExpiringPolicyRow {
     phoneE164: '+40721111111', phoneStatus: 'valid', optedOut: false,
     nextReminderDate: '2026-07-18', nextReminderStatus: 'pending',
     lastReminderDate: null, lastReminderStatus: null,
+    renewalOutcome: null,
     ...overrides,
   };
 }
+
+const noop = async () => {};
 
 describe('ExpiringTable', () => {
   afterEach(cleanup);
@@ -70,5 +73,33 @@ describe('ExpiringTable', () => {
     expect(screen.getByText('dezabonat')).not.toBeNull();
     // The missing-phone row still has a "—" for its absent plate.
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('omits the Rezultat column when no outcomeAction is given', () => {
+    render(<ExpiringTable rows={[row()]} />);
+    expect(screen.queryByText('Rezultat')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Reînnoit/ })).toBeNull();
+  });
+
+  it('renders Reînnoit / Pierdut actions for a pending row when outcomeAction is given', () => {
+    render(<ExpiringTable rows={[row()]} outcomeAction={vi.fn(noop)} />);
+    expect(screen.getByText('Rezultat')).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Reînnoit/ })).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Pierdut/ })).not.toBeNull();
+  });
+
+  it('shows a "pierdut" badge with win-back (Reînnoit) and undo (Anulează), no Pierdut', () => {
+    render(<ExpiringTable rows={[row({ renewalOutcome: 'lost' })]} outcomeAction={vi.fn(noop)} />);
+    expect(screen.getByText('pierdut')).not.toBeNull();
+    // Offers "Reînnoit" (win-back) and "Anulează" (undo the mark), but no second "Pierdut".
+    expect(screen.getByRole('button', { name: /Reînnoit/ })).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Anulează/ })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /Pierdut/ })).toBeNull();
+  });
+
+  it('shows a "reînnoit" badge and no action buttons for an already-renewed row', () => {
+    render(<ExpiringTable rows={[row({ renewalOutcome: 'renewed' })]} outcomeAction={vi.fn(noop)} />);
+    expect(screen.getByText('reînnoit')).not.toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

@@ -2,7 +2,10 @@ import Link from 'next/link';
 import { requireOrg } from '@/lib/auth/session';
 import { getPooledDb } from '@/db/client';
 import { getRenewalStats } from '@/db/repo/policies';
+import { todayInBucharest, toIsoDate } from '@/lib/dates';
 import { formatRoDate } from '@/lib/format';
+import { SubmitButton } from '@/components/SubmitButton';
+import { markRenewalOutcome } from '../actions';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Table,
@@ -16,7 +19,7 @@ import {
 export default async function ReinnoiriPage() {
   const ctx = await requireOrg();
   const db = getPooledDb();
-  const stats = await getRenewalStats(ctx.orgId, db);
+  const stats = await getRenewalStats(ctx.orgId, db, toIsoDate(todayInBucharest()));
 
   return (
     <div className="flex flex-col gap-5">
@@ -28,7 +31,7 @@ export default async function ReinnoiriPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardHeader>
             <CardTitle className="text-muted-foreground text-sm font-medium">
@@ -50,7 +53,24 @@ export default async function ReinnoiriPage() {
           </CardHeader>
           <CardContent>
             <p className="text-3xl font-semibold tabular-nums">{stats.pct}%</p>
-            <p className="text-muted-foreground text-xs">din totalul clienților</p>
+            {stats.pendingOutcome > 0 ? (
+              <p className="text-muted-foreground text-xs">
+                {stats.pendingOutcome} expirate fără rezultat stabilit
+              </p>
+            ) : (
+              <p className="text-muted-foreground text-xs">din totalul clienților</p>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-muted-foreground text-sm font-medium">
+              Pierdute
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-3xl font-semibold tabular-nums">{stats.lostClients}</p>
+            <p className="text-muted-foreground text-xs">clienți marcați „pierdut”</p>
           </CardContent>
         </Card>
         <Card>
@@ -85,6 +105,7 @@ export default async function ReinnoiriPage() {
                 <TableHead>Tip</TableHead>
                 <TableHead>Nr. înmatriculare</TableHead>
                 <TableHead>Poliță expira la</TableHead>
+                <TableHead className="text-right">Rezultat</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -101,6 +122,15 @@ export default async function ReinnoiriPage() {
                   <TableCell>{r.type}</TableCell>
                   <TableCell className="tabular-nums">{r.plate ?? '—'}</TableCell>
                   <TableCell className="tabular-nums">{formatRoDate(r.expiryDate)}</TableCell>
+                  <TableCell className="text-right">
+                    {/* Undo a mistaken "Reînnoit": clears the mark and returns the
+                        policy to the active lists. */}
+                    <form action={markRenewalOutcome.bind(null, r.policyId, 'clear')}>
+                      <SubmitButton size="sm" variant="ghost" className="text-muted-foreground">
+                        Anulează
+                      </SubmitButton>
+                    </form>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
