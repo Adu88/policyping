@@ -19,3 +19,12 @@ export function formatRoDateTime(date: Date): string {
 export function formatEur(amount: number): string {
   return `${amount.toFixed(2).replace('.', ',')} EUR`;
 }
+
+// The 24Broker export packs a long product description into `subtype`
+// ("Asigurari de raspundere civila auto - 10%"). For the dense tables we only
+// want the short code plus the trailing discount, e.g. "RCA - 10%" — dropping
+// the redundant description so the row fits.
+export function formatPolicyType(type: string, subtype: string | null | undefined): string {
+  const pct = subtype?.match(/(\d+(?:[.,]\d+)?)\s*%\s*$/);
+  return pct ? `${type} - ${pct[1]}%` : type;
+}

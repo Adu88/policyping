@@ -75,6 +75,16 @@ describe('ExpiringTable', () => {
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(1);
   });
 
+  it('renders the Tip column as a compact code + discount, without the long description', () => {
+    render(
+      <ExpiringTable
+        rows={[row({ type: 'RCA', subtype: 'Asigurari de raspundere civila auto - 10%' })]}
+      />,
+    );
+    expect(screen.getByText('RCA - 10%')).not.toBeNull();
+    expect(screen.queryByText(/Asigurari de raspundere civila auto/)).toBeNull();
+  });
+
   it('omits the Rezultat column when no outcomeAction is given', () => {
     render(<ExpiringTable rows={[row()]} />);
     expect(screen.queryByText('Rezultat')).toBeNull();

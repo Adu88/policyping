@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Check, X } from 'lucide-react';
-import { formatRoDate } from '@/lib/format';
+import { formatRoDate, formatPolicyType } from '@/lib/format';
 import type { ExpiringPolicyRow } from '@/db/repo/policies';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -159,9 +159,8 @@ export function ExpiringTable({
                     {row.clientName}
                   </Link>
                 </TableCell>
-                <TableCell>
-                  {row.type}
-                  {row.subtype ? ` / ${row.subtype}` : ''}
+                <TableCell className="whitespace-nowrap">
+                  {formatPolicyType(row.type, row.subtype)}
                 </TableCell>
                 <TableCell className="tabular-nums">{row.serie}</TableCell>
                 <TableCell className="tabular-nums">{row.plate ?? '—'}</TableCell>
