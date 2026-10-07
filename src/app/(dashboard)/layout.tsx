@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { requireOrg } from '@/lib/auth/session';
 import { getPooledDb } from '@/db/client';
 import { getLatestDoneImport } from '@/db/repo/imports';
@@ -7,6 +7,7 @@ import { StalenessBanner } from '@/components/StalenessBanner';
 import { SignOutButton } from '@/components/SignOutButton';
 import { SidebarNav } from '@/components/SidebarNav';
 import { NavProgressProvider } from '@/components/NavProgress';
+import { SmsBalance } from '@/components/SmsBalance';
 
 export default async function DashboardLayout({ children }: { children: ReactNode }) {
   const ctx = await requireOrg();
@@ -28,6 +29,9 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         <header className="bg-background/95 sticky top-0 z-20 flex h-14 items-center gap-4 border-b px-4 backdrop-blur md:px-6">
           <span className="text-base font-semibold md:hidden">PolicyPing</span>
           <div className="ml-auto flex items-center gap-3">
+            <Suspense fallback={null}>
+              <SmsBalance />
+            </Suspense>
             <span className="text-muted-foreground hidden text-sm sm:inline">{ctx.orgName}</span>
             <SignOutButton />
           </div>
